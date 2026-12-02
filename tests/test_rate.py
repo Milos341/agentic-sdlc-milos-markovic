@@ -166,3 +166,29 @@ def test_rate_be_001_2_s2_provider_specific_details_stay_at_the_adapter_boundary
         "https://rates.example.com/rates?from=bitcoin&to=USD",
         "https://rates.example.com/rates?from=bitcoin&to=USD",
     ]
+
+
+def test_rate_be_001_3_s1_malformed_provider_response_is_rejected():
+    # GIVEN the mocked provider returns a response with a missing
+    # or unparseable rate value
+    from wallet.domain import RateProviderError
+    from wallet.rate_provider import HttpRateProvider
+
+    malformed_bodies = [
+        "not json at all",
+        '{"no_rate_field": 42}',
+        '{"rate": "not-a-number"}',
+    ]
+    for body in malformed_bodies:
+        http_get = FakeHttpGet(
+            {"https://rates.example.com/rates?from=bitcoin&to=USD": (200, body)}
+        )
+        provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+        # WHEN the adapter processes the response
+        # THEN an explicit rate-provider error is raised
+        with pytest.raises(RateProviderError):
+            provider.rate("bitcoin", "USD")
+
+    # AND no default, estimated or invented rate is substituted
+    # (the error propagates to the caller, no rate value escapes)
