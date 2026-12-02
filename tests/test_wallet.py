@@ -566,3 +566,27 @@ def test_wallet_story_004_s3_missing_target_currency_is_rejected():
     }
     # AND the "calculate wallet value" use case is not called
     assert use_case.calls == []
+
+
+def test_wallet_be_004_1_s1_non_json_body_is_rejected():
+    # GIVEN the AddStockApiHandler receives a request whose body
+    # is not valid JSON
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": "not-json{",
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN a 400 error with the code invalid_body is returned
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_body"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
