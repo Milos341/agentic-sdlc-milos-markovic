@@ -1,4 +1,4 @@
-"""Tests for WALLET-STORY-001, backend sub-stories BE-001.1 and BE-001.2."""
+"""Tests for WALLET-STORY-001 and WALLET-STORY-002, backend sub-stories."""
 
 import json
 from decimal import Decimal
@@ -8,7 +8,7 @@ import pytest
 from wallet.api_handler import AddStockApiHandler
 from wallet.domain import InvalidQuantityError, Stock, Wallet
 from wallet.persistence import DynamoDbWalletRepository
-from wallet.use_cases import AddStockToWalletUseCase
+from wallet.use_cases import AddStockToWalletUseCase, GetWalletUseCase
 
 
 class FakeWalletRepository:
@@ -323,3 +323,21 @@ def test_wallet_story_001_s3_missing_stock_type_is_rejected_and_wallet_unchanged
     # AND the wallet is unchanged: nothing was saved
     assert repository.saved == {}
     assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]
+
+
+def test_wallet_be_002_2_s1_wallet_is_loaded_through_the_repository():
+    # GIVEN a fake WalletRepository holds a wallet
+    # with 2 "bitcoin" and 3 "petroleum" for identifier "wallet-1"
+    repository = FakeWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])}
+    )
+    use_case = GetWalletUseCase(repository)
+
+    # WHEN the use case gets the wallet for "wallet-1"
+    result = use_case.get("wallet-1")
+
+    # THEN the repository is asked to load the wallet by its identifier
+    assert repository.loaded_ids == ["wallet-1"]
+    # AND the result contains the stocks "bitcoin" 2 and "petroleum" 3
+    assert isinstance(result, Wallet)
+    assert result.stocks == [Stock(2, "bitcoin"), Stock(3, "petroleum")]

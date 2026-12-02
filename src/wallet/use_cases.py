@@ -22,6 +22,15 @@ class AddStockToWalletUseCase:
         self._wallet_repository.save(wallet_id, wallet)
 
 
+class GetWalletUseCase:
+    def __init__(self, wallet_repository):
+        self._wallet_repository = wallet_repository
+
+    def get(self, wallet_id):
+        wallet = self._wallet_repository.load(wallet_id)
+        return wallet
+
+
 class CalculateWalletValueUseCase:
     def __init__(self, wallet_repository, valuation_service):
         self._wallet_repository = wallet_repository
