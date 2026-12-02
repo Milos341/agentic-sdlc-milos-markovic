@@ -682,3 +682,40 @@ def test_valuation_be_003_2_s2_no_alternative_currency_is_tried():
     # AND no ValuationResult is returned
     assert result is None
     assert not isinstance(result, ValuationResult)
+
+
+def _wire_valuation_endpoint(repository, rate_provider):
+    """Wire the real handler, use case and domain service with fakes."""
+    from wallet.rate_provider import HttpRateProvider  # noqa: F401
+
+    use_case = CalculateWalletValueUseCase(repository, ValuationService(rate_provider))
+    return WalletApiHandler(use_case)
+
+
+def test_valuation_story_003_s1_unsupported_stock_type_produces_an_explicit_error():
+    # GIVEN I have a wallet containing a stock of type "gold"
+    # AND no exchange rate exists for "gold" to USD (the provider answers 404)
+    repository = SaveRecordingWalletRepository({"wallet-1": Wallet([Stock(1, "gold")])})
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=gold&to=USD": (404, "{}")}
+    )
+    handler = _wire_valuation_endpoint(
+        repository, HttpRateProvider(http_get, "https://rates.example.com")
+    )
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN I request the value of my wallet in USD
+    response = handler.handle(event)
+
+    # THEN the response is an error indicating that valuation is unavailable
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    # AND no rate is invented or substituted and no total value is returned
+    assert "total" not in body
+    assert http_get.urls == ["https://rates.example.com/rates?from=gold&to=USD"]
