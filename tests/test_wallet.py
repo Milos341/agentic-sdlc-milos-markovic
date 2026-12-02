@@ -108,3 +108,26 @@ def test_wallet_be_001_1_s1_handler_calls_use_case_and_returns_created_stock():
     assert response["statusCode"] == 201
     body = json.loads(response["body"])
     assert body == {"walletId": "wallet-1", "stockType": "bitcoin", "quantity": 2}
+
+
+def test_wallet_be_001_1_s2_invalid_quantity_is_rejected_without_calling_use_case():
+    # GIVEN the Wallet API Handler receives a request with quantity -5
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": -5}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the handler returns a 4xx validation error with a descriptive message
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_quantity"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]

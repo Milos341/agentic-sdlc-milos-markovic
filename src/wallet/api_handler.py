@@ -2,6 +2,7 @@
 
 import json
 
+from wallet.domain import InvalidQuantityError
 from wallet.use_cases import WalletNotFound
 
 
@@ -43,11 +44,28 @@ class AddStockApiHandler:
 
     def handle(self, event):
         wallet_id = event["pathParameters"]["walletId"]
-        body = json.loads(event["body"])
-        stock_type = body["stockType"]
-        quantity = body["quantity"]
-        self._add_stock_use_case.add_stock(wallet_id, stock_type, quantity)
+        body = self._parse_body(event)
+        if body is None:
+            return _error(400, "invalid_body", "Request body must be valid JSON")
+        stock_type = body.get("stockType")
+        if not stock_type:
+            return _error(400, "missing_stock_type", "Stock type is required")
+        quantity = body.get("quantity")
+        if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0:
+            return _error(400, "invalid_quantity", "Quantity must be a positive number")
+        try:
+            self._add_stock_use_case.add_stock(wallet_id, stock_type, quantity)
+        except InvalidQuantityError as error:
+            return _error(400, "invalid_quantity", str(error))
         return _response(
             201,
             {"walletId": wallet_id, "stockType": stock_type, "quantity": quantity},
         )
+
+    @staticmethod
+    def _parse_body(event):
+        try:
+            body = json.loads(event["body"])
+        except (KeyError, TypeError, json.JSONDecodeError):
+            return None
+        return body if isinstance(body, dict) else None
