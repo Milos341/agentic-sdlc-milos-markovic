@@ -494,9 +494,9 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The response is an error indicating that valuation is unavailable
 * The total is not computed in a different currency as a fallback
 
-> **Open question:** The set of supported stock types and currencies, and where it is validated (domain list, adapter mapping or provider response), is not decided by the architecture (Chapter 8, section 8.1: "must be defined consistently" but no list is given). The current `ValuationService` (`src/wallet/valuation.py`) has no type list and forwards every stock type to the provider.
+> **Decision:** No list of supported stock types or currencies exists in the domain or adapter: what the external provider cannot convert is unsupported. `ValuationService` forwards every stock type to the provider, and the provider's answer decides.
 >
-> **Open question:** Whether "unsupported pair" and "provider failure" must produce distinguishable error codes is an API contract decision (TD-3). Both currently surface as `RateProviderError` (`src/wallet/domain.py`).
+> **Decision:** "Unsupported pair" and "provider failure" are not distinguished: both surface as `RateProviderError` in the domain and as the single 503 response `{"error": "valuation_unavailable", "message": "Valuation is currently unavailable"}` at the API boundary.
 
 ---
 

@@ -567,3 +567,35 @@ def test_valuation_story_002_s2_no_partial_total_is_computed_or_persisted():
     # AND the stored wallet is unchanged
     assert repository.saved == {}
     assert repository.wallets["wallet-1"].stocks == original_stocks
+
+
+class FakeHttpGet:
+    """Fake HTTP client: returns canned (status, body) per URL, records calls."""
+
+    def __init__(self, responses):
+        self._responses = responses
+        self.urls = []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        return self._responses[url]
+
+
+def test_valuation_be_003_1_s1_non_200_provider_response_for_a_pair_raises_error():
+    # GIVEN the mocked provider returns a non-200 status
+    # for the requested stock type/currency pair
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=gold&to=USD": (404, "{}")}
+    )
+    provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+    # WHEN the adapter is asked for that rate
+    # THEN RateProviderError is raised
+    with pytest.raises(RateProviderError):
+        provider.rate("gold", "USD")
+
+    # AND no rate value is returned and no default rate is invented
+    # (the lookup happened, the error propagated)
+    assert http_get.urls == ["https://rates.example.com/rates?from=gold&to=USD"]
