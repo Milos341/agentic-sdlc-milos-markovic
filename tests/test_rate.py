@@ -416,3 +416,45 @@ def test_rate_be_002_2_s1_provider_payload_does_not_cross_the_port():
     # AND the domain receives no provider field names or payload structure
     assert not hasattr(result, "vendor")
     assert "pair" not in str(recorded.returned_rates[0])
+
+
+class SecondProviderAdapter:
+    """A replacement provider adapter behind the same port."""
+
+    def __init__(self, rates):
+        self._rates = rates
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        return self._rates[(stock_type, currency)]
+
+
+def test_rate_be_002_2_s2_replacing_the_adapter_requires_no_domain_change():
+    # GIVEN a second provider adapter implementing the same
+    # rate(stock_type, currency) interface exists
+    # AND the domain service is wired to the first (fake) provider
+    first_adapter = FakeRateProvider({("bitcoin", "USD"): 100})
+    first_service = ValuationService(first_adapter)
+    # AND the wallet is the same in both cases
+    wallet = Wallet([Stock(2, "bitcoin")])
+    first_total = first_service.value(wallet, "USD").total
+
+    # WHEN the application is rewired from the first adapter to the second
+    second_adapter = SecondProviderAdapter({("bitcoin", "USD"): 120})
+    second_service = ValuationService(second_adapter)
+    second_result = second_service.value(wallet, "USD")
+
+    # THEN the Valuation Domain Service is not modified: it is the same
+    # unmodified class, and valuations return totals computed from
+    # the new provider's rates
+    assert first_total == 200
+    assert second_result.total == 240
+    assert second_result.currency == "USD"
+    assert second_adapter.lookups == [("bitcoin", "USD")]
+    # AND the domain module contains no reference to either provider
+    domain_source = (
+        Path(__file__).parent.parent / "src" / "wallet" / "valuation.py"
+    ).read_text()
+    for marker in ("http", "url", "FakeRateProvider", "SecondProviderAdapter"):
+        assert marker not in domain_source
