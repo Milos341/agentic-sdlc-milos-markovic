@@ -1,11 +1,15 @@
-"""Tests for WALLET-STORY-001 and WALLET-STORY-002, backend sub-stories."""
+"""Tests for WALLET-STORY-001, 002 and 004, backend sub-stories."""
 
 import json
 from decimal import Decimal
 
 import pytest
 
-from wallet.api_handler import AddStockApiHandler, GetWalletApiHandler
+from wallet.api_handler import (
+    AddStockApiHandler,
+    GetWalletApiHandler,
+    WalletApiHandler,
+)
 from wallet.domain import InvalidQuantityError, Stock, Wallet
 from wallet.persistence import DynamoDbWalletRepository
 from wallet.use_cases import (
@@ -13,6 +17,7 @@ from wallet.use_cases import (
     GetWalletUseCase,
     WalletNotFound,
 )
+from wallet.valuation import ValuationResult
 
 
 class FakeWalletRepository:
@@ -522,4 +527,42 @@ def test_wallet_story_004_s2_malformed_request_body_is_rejected():
     assert body["error"] == "invalid_body"
     assert body["message"]
     # AND the "add stock" use case is not called
+    assert use_case.calls == []
+
+
+class FakeCalculateWalletValueUseCase:
+    """Fake valuation use case: records calls and returns a fixed result."""
+
+    def __init__(self, result):
+        self._result = result
+        self.calls = []
+
+    def calculate(self, wallet_id, currency):
+        self.calls.append((wallet_id, currency))
+        return self._result
+
+
+def test_wallet_story_004_s3_missing_target_currency_is_rejected():
+    # GIVEN I have a wallet
+    # AND the valuation handler is wired with a fake use case
+    use_case = FakeCalculateWalletValueUseCase(
+        ValuationResult(total=206, currency="USD")
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": None,
+    }
+
+    # WHEN I request a valuation without a target currency
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a 400 error (code missing_currency)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body == {
+        "error": "missing_currency",
+        "message": "Target currency is required",
+    }
+    # AND the "calculate wallet value" use case is not called
     assert use_case.calls == []
