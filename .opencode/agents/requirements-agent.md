@@ -40,7 +40,7 @@ You read architecture documents and produce testable user stories with full deco
 
 ## Workflow
 
-1. Read the architecture document(s) in `architecture/`
+1. Read the architecture document(s) in `docs/architecture/`
 2. Extract domains (bounded contexts) and components
 3. Generate a prioritized story list with Pareto analysis (20% core = 80% value)
 4. For each story, generate a complete bundle: Original + FE + BE + INFRA
@@ -66,8 +66,8 @@ example "### WALLET-STORY-001-S1: Successful add". See the Story Bundle Template
 
 ## Existing Work
 
-Before generating anything, read the whole architecture in architecture/
-(chapters 01 to 12 and architecture/diagrams/) and docs/user-stories/wallet.md.
+Before generating anything, read the whole architecture in docs/architecture/
+(chapters 01 to 12 and docs/architecture/diagrams/) and docs/user-stories/wallet.md.
 wallet.md already contains the bundle for WALLET-STORY-001, written by the user.
 - Never overwrite or rewrite existing story bundles.
 - Follow exactly the structure and heading format of wallet.md for every new bundle.

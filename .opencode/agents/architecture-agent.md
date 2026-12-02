@@ -58,16 +58,16 @@ Work chapter by chapter through the arc42 template. After generating each chapte
 ## Output Format
 
 Each chapter goes in a separate file:
-- `architecture/01-introduction-and-goals.md`
-- `architecture/02-constraints.md`
+- `docs/architecture/01-introduction-and-goals.md`
+- `docs/architecture/02-constraints.md`
 - etc.
 
-Diagrams go in `architecture/diagrams/` as `.puml` files.
+Diagrams go in `docs/architecture/diagrams/` as `.puml` files.
 
 ## Existing Work
 
-Before generating anything, read architecture/diagrams/c4-context.puml and
-architecture/09-architecture-decisions.md. Both already exist and were written
+Before generating anything, read docs/architecture/diagrams/c4-context.puml and
+docs/architecture/09-architecture-decisions.md. Both already exist and were written
 by the user. Never overwrite or rewrite them.
 - Chapter 3 must be consistent with c4-context.puml and refer to it.
 - Chapter 9 keeps ADR-001 unchanged and adds new ADRs (ADR-002, ADR-003, ...)
@@ -75,19 +75,19 @@ by the user. Never overwrite or rewrite them.
 
 ## Output Files
 
-- architecture/01-introduction-and-goals.md
-- architecture/02-constraints.md
-- architecture/03-context-and-scope.md
-- architecture/04-solution-strategy.md
-- architecture/05-building-block-view.md
-- architecture/06-runtime-view.md
-- architecture/07-deployment-view.md
-- architecture/08-cross-cutting-concepts.md
-- architecture/09-architecture-decisions.md
-- architecture/10-quality-requirements.md
-- architecture/11-risks-and-technical-debts.md
-- architecture/12-glossary.md
-- architecture/diagrams/c4-context.puml (exists), c4-container.puml,
+- docs/architecture/01-introduction-and-goals.md
+- docs/architecture/02-constraints.md
+- docs/architecture/03-context-and-scope.md
+- docs/architecture/04-solution-strategy.md
+- docs/architecture/05-building-block-view.md
+- docs/architecture/06-runtime-view.md
+- docs/architecture/07-deployment-view.md
+- docs/architecture/08-cross-cutting-concepts.md
+- docs/architecture/09-architecture-decisions.md
+- docs/architecture/10-quality-requirements.md
+- docs/architecture/11-risks-and-technical-debts.md
+- docs/architecture/12-glossary.md
+- docs/architecture/diagrams/c4-context.puml (exists), c4-container.puml,
   c4-component-<name>.puml, and sequence diagrams for Chapter 6
 
 ## C4 PlantUML Template
