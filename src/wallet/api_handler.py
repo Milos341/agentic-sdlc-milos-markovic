@@ -129,7 +129,9 @@ class StockApiHandler:
                 return _error(
                     400, "invalid_quantity", "Quantity must be a positive number"
                 )
-            self._update_use_case.update(wallet_id, stock_type, quantity)
+            result = self._update_use_case.update(wallet_id, stock_type, quantity)
+            if isinstance(result, WalletNotFound):
+                return _error(404, "wallet_not_found", "Wallet not found")
             return _response(
                 200,
                 {
@@ -139,7 +141,9 @@ class StockApiHandler:
                 },
             )
         if http_method == "DELETE":
-            self._remove_use_case.remove(wallet_id, stock_type)
+            result = self._remove_use_case.remove(wallet_id, stock_type)
+            if isinstance(result, WalletNotFound):
+                return _error(404, "wallet_not_found", "Wallet not found")
             return _response(
                 200,
                 {

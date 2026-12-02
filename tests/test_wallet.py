@@ -807,3 +807,42 @@ def test_wallet_be_003_1_s1_valid_update_and_remove_request():
         "stockType": "bitcoin",
         "removed": True,
     }
+
+
+def test_wallet_be_003_1_s2_unknown_wallet_is_mapped_to_not_found():
+    # GIVEN the update/remove use case returns a WalletNotFound result
+    not_found = WalletNotFound("wallet-x")
+    update_use_case = RecordingUpdateUseCase(not_found)
+    remove_use_case = RecordingRemoveUseCase(not_found)
+    handler = StockApiHandler(update_use_case, remove_use_case)
+
+    for event in (
+        {
+            "httpMethod": "PUT",
+            "pathParameters": {
+                "walletId": "wallet-x",
+                "stockType": "bitcoin",
+            },
+            "body": json.dumps({"quantity": 3}),
+        },
+        {
+            "httpMethod": "DELETE",
+            "pathParameters": {
+                "walletId": "wallet-x",
+                "stockType": "bitcoin",
+            },
+        },
+    ):
+        # WHEN the handler maps the use case result to HTTP
+        response = handler.handle(event)
+
+        # THEN the client receives an HTTP 404 with the error code
+        # wallet_not_found
+        assert response["statusCode"] == 404
+        body = json.loads(response["body"])
+        assert body == {
+            "error": "wallet_not_found",
+            "message": "Wallet not found",
+        }
+        # AND no wallet is created and the response contains no stack trace
+        assert "Traceback" not in response["body"]
