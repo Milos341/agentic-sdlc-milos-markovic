@@ -719,3 +719,35 @@ def test_valuation_story_003_s1_unsupported_stock_type_produces_an_explicit_erro
     # AND no rate is invented or substituted and no total value is returned
     assert "total" not in body
     assert http_get.urls == ["https://rates.example.com/rates?from=gold&to=USD"]
+
+
+def test_valuation_story_003_s2_unsupported_currency_produces_explicit_error():
+    # GIVEN I have a wallet containing 2 "bitcoin"
+    # AND no rates to "CHF" exist for any stock type (the provider answers 404)
+    repository = SaveRecordingWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin")])}
+    )
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=bitcoin&to=CHF": (404, "{}")}
+    )
+    handler = _wire_valuation_endpoint(
+        repository, HttpRateProvider(http_get, "https://rates.example.com")
+    )
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "CHF"},
+    }
+
+    # WHEN I request the value of my wallet in CHF
+    response = handler.handle(event)
+
+    # THEN the response is an error indicating that valuation is unavailable
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    # AND the total is not computed in a different currency as a fallback
+    assert "total" not in body
+    assert http_get.urls == ["https://rates.example.com/rates?from=bitcoin&to=CHF"]
+    assert "USD" not in json.dumps([u for u in http_get.urls])
