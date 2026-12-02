@@ -15,6 +15,7 @@ from wallet.persistence import DynamoDbWalletRepository
 from wallet.use_cases import (
     AddStockToWalletUseCase,
     GetWalletUseCase,
+    RemoveStockUseCase,
     UpdateStockQuantityUseCase,
     WalletNotFound,
 )
@@ -701,3 +702,19 @@ def test_wallet_be_003_2_s1_updating_a_quantity_replaces_the_existing_entry():
     # THEN the wallet saved through the repository contains
     # a single "bitcoin" stock with quantity 3
     assert repository.saved["wallet-1"].stocks == [Stock(3, "bitcoin")]
+
+
+def test_wallet_be_003_2_s2_removing_a_stock_deletes_the_entry():
+    # GIVEN a fake WalletRepository holds a wallet
+    # with 2 "bitcoin" and 3 "petroleum"
+    repository = FakeWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])}
+    )
+    use_case = RemoveStockUseCase(repository)
+
+    # WHEN the use case removes "bitcoin"
+    use_case.remove("wallet-1", "bitcoin")
+
+    # THEN the wallet saved through the repository contains
+    # only "petroleum" with quantity 3
+    assert repository.saved["wallet-1"].stocks == [Stock(3, "petroleum")]

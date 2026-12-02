@@ -43,3 +43,6 @@ class Wallet:
             if existing.stock_type == stock_type:
                 self.stocks[index] = Stock(quantity, stock_type)
                 return
+
+    def remove_stock(self, stock_type):
+        self.stocks = [stock for stock in self.stocks if stock.stock_type != stock_type]
