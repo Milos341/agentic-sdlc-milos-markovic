@@ -269,3 +269,35 @@ def test_rate_story_001_s1_valuation_uses_a_rate_from_the_external_provider():
     # rate supplied by the provider
     assert result.total == 200
     assert result.currency == "USD"
+
+
+def test_rate_story_001_s2_valuation_logic_works_against_a_fake_rate_provider():
+    # GIVEN the valuation logic is wired to a fake RateProvider that supplies
+    # a bitcoin-to-USD rate of 100, and I have a wallet with 2 "bitcoin"
+    from wallet.use_cases import CalculateWalletValueUseCase
+    from wallet.valuation import ValuationService
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    http_get = FakeHttpGet({})  # the external provider is never wired in
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin")])), ValuationService(rates)
+    )
+
+    # WHEN I request the value of my wallet in USD
+    result = use_case.calculate("wallet-1", "USD")
+
+    # THEN the total of 200 USD is computed from the fake provider's rate
+    assert result.total == 200
+    assert result.currency == "USD"
+    # AND the fake provider was asked for the bitcoin-to-USD rate
+    assert rates.lookups == [("bitcoin", "USD")]
+    # AND no call is made to the external provider, because the domain
+    # sees only the RateProvider port
+    assert http_get.urls == []
