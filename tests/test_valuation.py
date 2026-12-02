@@ -535,3 +535,35 @@ def test_valuation_story_002_s1_provider_failure_returns_valuation_unavailable()
     # AND the response contains no total valuation value
     assert "total" not in body
     assert "total" not in response["body"]
+
+
+def test_valuation_story_002_s2_no_partial_total_is_computed_or_persisted():
+    # GIVEN I have a wallet containing 2 "bitcoin" and 3 "petroleum"
+    original_stocks = [Stock(2, "bitcoin"), Stock(3, "petroleum")]
+    repository = SaveRecordingWalletRepository({"wallet-1": Wallet(original_stocks)})
+    # AND the rate provider supplies the bitcoin rate but fails for petroleum
+    use_case = CalculateWalletValueUseCase(
+        repository,
+        ValuationService(
+            PartialFailureRateProvider(
+                {("bitcoin", "USD"): 100},
+                RateProviderError("no petroleum rate"),
+            )
+        ),
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN I request the value of the wallet in USD
+    response = handler.handle(event)
+
+    # THEN no valuation result is produced for the wallet
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert "total" not in body
+    # AND the stored wallet is unchanged
+    assert repository.saved == {}
+    assert repository.wallets["wallet-1"].stocks == original_stocks
