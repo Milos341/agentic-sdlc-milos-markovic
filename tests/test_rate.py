@@ -374,3 +374,45 @@ def test_rate_be_002_1_s2_adapter_dependencies_are_injected_not_embedded():
         ValuationService(second).value(Wallet([Stock(2, "bitcoin")]), "USD").total
         == 180
     )
+
+
+class RecordingRateProviderProxy:
+    """Wraps any RateProvider and records every rate value it returns."""
+
+    def __init__(self, provider):
+        self._provider = provider
+        self.returned_rates = []
+
+    def rate(self, stock_type, currency):
+        value = self._provider.rate(stock_type, currency)
+        self.returned_rates.append(value)
+        return value
+
+
+def test_rate_be_002_2_s1_provider_payload_does_not_cross_the_port():
+    # GIVEN the mocked provider returns a JSON payload with the
+    # provider's own field names around the rate
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {
+            "https://rates.example.com/rates?from=bitcoin&to=USD": (
+                200,
+                '{"rate": 100, "vendor": "RateCorp", "pair": "bitcoin/USD"}',
+            )
+        }
+    )
+    adapter = HttpRateProvider(http_get, "https://rates.example.com")
+    recorded = RecordingRateProviderProxy(adapter)
+    service = ValuationService(recorded)
+
+    # WHEN the adapter is asked for a rate and the domain values a wallet
+    result = service.value(Wallet([Stock(2, "bitcoin")]), "USD")
+
+    # THEN the value delivered to the domain is a plain numeric rate
+    assert recorded.returned_rates == [100.0]
+    assert isinstance(recorded.returned_rates[0], float)
+    assert result.total == 200
+    # AND the domain receives no provider field names or payload structure
+    assert not hasattr(result, "vendor")
+    assert "pair" not in str(recorded.returned_rates[0])
