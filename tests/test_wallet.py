@@ -672,3 +672,18 @@ def test_wallet_be_004_1_s4_missing_target_currency_is_rejected():
     assert use_case.calls == []
     # AND the error response contains no stack trace or internal details
     assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_004_2_s1_domain_refuses_zero_or_negative_quantities():
+    # GIVEN a Wallet holding no stocks
+    for invalid_quantity in (0, -5):
+        wallet = Wallet([])
+
+        # WHEN add_stock is called with a stock whose quantity is
+        # 0 or negative
+        with pytest.raises(InvalidQuantityError):
+            wallet.add_stock(Stock(invalid_quantity, "bitcoin"))
+
+        # THEN InvalidQuantityError is raised
+        # AND the wallet's stocks are unchanged
+        assert wallet.stocks == []
