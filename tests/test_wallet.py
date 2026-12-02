@@ -61,3 +61,16 @@ def test_wallet_be_001_2_s3_adding_to_a_missing_wallet_creates_it():
     # THEN a wallet is saved for that identifier
     # containing the stock "bitcoin" with quantity 2
     assert repository.saved["wallet-1"].stocks == [Stock(2, "bitcoin")]
+
+
+def test_wallet_be_001_2_s4_adding_an_existing_stock_type_sums_quantities():
+    # GIVEN a fake WalletRepository holds a wallet with "bitcoin" and quantity 2
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(2, "bitcoin")])})
+    use_case = AddStockToWalletUseCase(repository)
+
+    # WHEN the use case adds a stock "bitcoin" with quantity 3
+    use_case.add_stock("wallet-1", "bitcoin", 3)
+
+    # THEN the wallet saved through the repository contains
+    # a single "bitcoin" stock with quantity 5
+    assert repository.saved["wallet-1"].stocks == [Stock(5, "bitcoin")]

@@ -132,6 +132,17 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 **THEN**
 * A wallet is saved for that identifier containing the stock "bitcoin" with quantity 2
 
+##### WALLET-BE-001.2-S4: Adding an already present stock type sums the quantities
+
+**GIVEN**
+* A fake WalletRepository holds a wallet with the stock "bitcoin" and quantity 2
+
+**WHEN**
+* The use case adds a stock "bitcoin" with quantity 3
+
+**THEN**
+* The wallet saved through the repository contains a single "bitcoin" stock with quantity 5
+
 #### WALLET-BE-001.3: DynamoDB wallet persistence
 
 **Parent:** WALLET-STORY-001
