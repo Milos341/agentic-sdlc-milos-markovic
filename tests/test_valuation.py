@@ -508,3 +508,30 @@ def test_valuation_be_002_1_s2_provider_details_stay_out_of_the_client_response(
     assert "rates.example.com" not in response["body"]
     assert "timeout" not in response["body"]
     assert "Traceback" not in response["body"]
+
+
+def test_valuation_story_002_s1_provider_failure_returns_valuation_unavailable():
+    # GIVEN I have a wallet containing 2 stocks of type "bitcoin"
+    repository = SaveRecordingWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin")])}
+    )
+    # AND the external rate provider is unavailable: every lookup fails
+    use_case = CalculateWalletValueUseCase(
+        repository, ValuationService(RaisingRateProvider(RateProviderError("down")))
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN I request the value of my wallet in USD
+    response = handler.handle(event)
+
+    # THEN the response is an error indicating that valuation is unavailable
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    # AND the response contains no total valuation value
+    assert "total" not in body
+    assert "total" not in response["body"]
