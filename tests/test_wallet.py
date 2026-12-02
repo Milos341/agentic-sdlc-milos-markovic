@@ -479,3 +479,26 @@ def test_wallet_story_002_s3_saved_wallet_with_no_stocks_returns_an_empty_list()
     assert response["statusCode"] == 200
     body = json.loads(response["body"])
     assert body == {"walletId": "wallet-1", "stocks": []}
+
+
+def test_wallet_story_004_s1_invalid_quantity_is_rejected():
+    # GIVEN I have a wallet holding one "petroleum" stock with quantity 3
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(3, "petroleum")])})
+    handler = _wire_add_stock_endpoint(repository)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": -5}),
+    }
+
+    # WHEN I add a stock with quantity -5
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a 4xx validation error
+    # (code invalid_quantity)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_quantity"
+    assert body["message"]
+    # AND the wallet is unchanged and no valuation side effects occur
+    assert repository.saved == {}
+    assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]

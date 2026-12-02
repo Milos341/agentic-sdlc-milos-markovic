@@ -520,7 +520,7 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The request is rejected with a 400 error (code `missing_currency`)
 * The "calculate wallet value" use case is not called
 
-> **Open question:** The complete request schema and validation rules (field lengths, allowed characters for stock types, accepted numeric formats) belong to the API contract, which is not yet defined (TD-3). The current handler (`src/wallet/api_handler.py`) accepts any non-empty string as a stock type and only integer quantities.
+> **Decision:** The validation rules of the current handler stand for this story: any non-empty string is accepted as a stock type, and only integer quantities greater than zero are accepted. The complete request schema (field lengths, allowed characters, accepted numeric formats) remains with the API contract (TD-3). The scenarios were already implemented by the existing handler and domain; they are covered by characterization tests.
 
 ---
 
