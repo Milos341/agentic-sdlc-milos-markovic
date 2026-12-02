@@ -199,3 +199,38 @@ def test_valuation_be_001_1_s3_wallet_not_found_is_mapped_to_404_without_total()
     assert body == {"error": "wallet_not_found", "message": "Wallet not found"}
     # AND no total valuation value is returned
     assert "total" not in body
+
+
+class RecordingRateProvider:
+    """Fake RateProvider: returns fixed rates and records every lookup."""
+
+    def __init__(self, rates):
+        self._rates = rates
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        return self._rates[(stock_type, currency)]
+
+
+def test_valuation_be_001_3_s2_rates_are_requested_per_stock_type_not_per_unit():
+    # GIVEN a wallet holds 2 "bitcoin" and 3 "petroleum"
+    wallet = Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])
+    # AND a fake RateProvider returns a rate for each requested stock type to USD
+    bitcoin_to_usd = 100
+    petroleum_to_usd = 2
+    rates = RecordingRateProvider(
+        {
+            ("bitcoin", "USD"): bitcoin_to_usd,
+            ("petroleum", "USD"): petroleum_to_usd,
+        }
+    )
+    service = ValuationService(rates)
+
+    # WHEN the Valuation Domain Service computes the total wallet value in USD
+    result = service.value(wallet, "USD")
+
+    # THEN exactly two rate lookups are made: bitcoin to USD and petroleum to USD
+    assert rates.lookups == [("bitcoin", "USD"), ("petroleum", "USD")]
+    # AND the total equals 2 * the bitcoin rate plus 3 * the petroleum rate
+    assert result.total == 2 * bitcoin_to_usd + 3 * petroleum_to_usd
