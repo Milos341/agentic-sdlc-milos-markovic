@@ -121,6 +121,17 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * An invalid-quantity error is raised
 * Nothing is saved through the repository
 
+##### WALLET-BE-001.2-S3: Adding to a non-existent wallet creates it first
+
+**GIVEN**
+* A fake WalletRepository holds no wallet with identifier "wallet-1"
+
+**WHEN**
+* The use case adds a stock "bitcoin" with quantity 2 for that identifier
+
+**THEN**
+* A wallet is saved for that identifier containing the stock "bitcoin" with quantity 2
+
 #### WALLET-BE-001.3: DynamoDB wallet persistence
 
 **Parent:** WALLET-STORY-001

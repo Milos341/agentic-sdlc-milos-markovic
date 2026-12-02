@@ -48,3 +48,16 @@ def test_wallet_be_001_2_s2_domain_rejects_an_invalid_quantity():
     # THEN an invalid-quantity error is raised
     # AND nothing is saved through the repository
     assert repository.saved == {}
+
+
+def test_wallet_be_001_2_s3_adding_to_a_missing_wallet_creates_it():
+    # GIVEN a fake WalletRepository holds no wallet with identifier "wallet-1"
+    repository = FakeWalletRepository({})
+    use_case = AddStockToWalletUseCase(repository)
+
+    # WHEN the use case adds a stock "bitcoin" with quantity 2 for that identifier
+    use_case.add_stock("wallet-1", "bitcoin", 2)
+
+    # THEN a wallet is saved for that identifier
+    # containing the stock "bitcoin" with quantity 2
+    assert repository.saved["wallet-1"].stocks == [Stock(2, "bitcoin")]
