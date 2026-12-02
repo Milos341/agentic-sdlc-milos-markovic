@@ -418,3 +418,31 @@ def test_wallet_be_002_1_s2_unknown_wallet_is_mapped_to_not_found():
     # AND the response contains no stock list and no stack trace
     assert "stocks" not in body
     assert "Traceback" not in response["body"]
+
+
+def _wire_get_wallet_endpoint(repository):
+    """Wire the real get-wallet handler and use case with a fake repository."""
+    return GetWalletApiHandler(GetWalletUseCase(repository))
+
+
+def test_wallet_story_002_s1_wallet_contents_are_returned():
+    # GIVEN I have a wallet containing 2 "bitcoin" and 3 "petroleum"
+    repository = FakeWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])}
+    )
+    handler = _wire_get_wallet_endpoint(repository)
+    event = {"pathParameters": {"walletId": "wallet-1"}}
+
+    # WHEN I request to view my wallet
+    response = handler.handle(event)
+
+    # THEN the response lists both stocks, each with its stock type and quantity
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body == {
+        "walletId": "wallet-1",
+        "stocks": [
+            {"stockType": "bitcoin", "quantity": 2},
+            {"stockType": "petroleum", "quantity": 3},
+        ],
+    }
