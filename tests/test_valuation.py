@@ -439,3 +439,42 @@ def test_valuation_be_002_2_s2_the_wallet_is_not_modified_by_a_failed_valuation(
     assert repository.saved == {}
     # AND the wallet in the repository is unchanged
     assert repository.wallets["wallet-1"].stocks == original_stocks
+
+
+class RaisingCalculateWalletValueUseCase:
+    """Fake use case: raises a given error when called."""
+
+    def __init__(self, error):
+        self._error = error
+        self.calls = []
+
+    def calculate(self, wallet_id, currency):
+        self.calls.append((wallet_id, currency))
+        raise self._error
+
+
+def test_valuation_be_002_1_s1_rate_provider_error_becomes_503_without_total():
+    # GIVEN the "calculate wallet value" use case raises RateProviderError
+    use_case = RaisingCalculateWalletValueUseCase(
+        RateProviderError("provider 503: connection reset by peer")
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN the handler maps the failure to HTTP
+    response = handler.handle(event)
+
+    # THEN an HTTP 5xx error response with a valuation-unavailable
+    # error code is returned
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    # AND the response body contains no total field
+    assert "total" not in body
+    # AND the response contains no stack trace, provider URL or provider payload
+    assert "Traceback" not in response["body"]
+    assert "connection reset" not in response["body"]
+    assert "provider" not in response["body"]

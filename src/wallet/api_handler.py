@@ -1,8 +1,9 @@
 """HTTP API handlers (driving adapters) for the Wallet Valuation context."""
 
 import json
+import logging
 
-from wallet.domain import InvalidQuantityError
+from wallet.domain import InvalidQuantityError, RateProviderError
 from wallet.use_cases import WalletNotFound
 
 
@@ -30,7 +31,17 @@ class WalletApiHandler:
         currency = query_parameters.get("currency")
         if currency is None:
             return _error(400, "missing_currency", "Target currency is required")
-        result = self._calculate_wallet_value_use_case.calculate(wallet_id, currency)
+        try:
+            result = self._calculate_wallet_value_use_case.calculate(
+                wallet_id, currency
+            )
+        except RateProviderError as error:
+            logging.getLogger(__name__).warning(
+                "Rate provider failure while valuing wallet %s: %s", wallet_id, error
+            )
+            return _error(
+                503, "valuation_unavailable", "Valuation is currently unavailable"
+            )
         if isinstance(result, WalletNotFound):
             return _error(404, "wallet_not_found", "Wallet not found")
         return _response(200, {"total": result.total, "currency": result.currency})
