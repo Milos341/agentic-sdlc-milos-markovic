@@ -590,3 +590,34 @@ def test_wallet_be_004_1_s1_non_json_body_is_rejected():
     assert use_case.calls == []
     # AND the error response contains no stack trace or internal details
     assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_004_1_s2_negative_non_integer_or_boolean_quantity_is_rejected():
+    # GIVEN the AddStockApiHandler receives a request with
+    # quantity -5, a non-integer quantity, or a boolean quantity
+    invalid_bodies = [
+        json.dumps({"stockType": "bitcoin", "quantity": -5}),
+        json.dumps({"stockType": "bitcoin", "quantity": 2.5}),
+        json.dumps({"stockType": "bitcoin", "quantity": True}),
+    ]
+
+    for invalid_body in invalid_bodies:
+        use_case = FakeAddStockUseCase()
+        handler = AddStockApiHandler(use_case)
+        event = {
+            "pathParameters": {"walletId": "wallet-1"},
+            "body": invalid_body,
+        }
+
+        # WHEN the handler processes the request
+        response = handler.handle(event)
+
+        # THEN a 400 error with the code invalid_quantity is returned
+        assert response["statusCode"] == 400, invalid_body
+        body = json.loads(response["body"])
+        assert body["error"] == "invalid_quantity", invalid_body
+        assert body["message"]
+        # AND the "add stock" use case is not called
+        assert use_case.calls == []
+        # AND the error response contains no stack trace or internal details
+        assert "Traceback" not in response["body"]
