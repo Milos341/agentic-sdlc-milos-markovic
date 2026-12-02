@@ -301,3 +301,37 @@ def test_rate_story_001_s2_valuation_logic_works_against_a_fake_rate_provider():
     # AND no call is made to the external provider, because the domain
     # sees only the RateProvider port
     assert http_get.urls == []
+
+
+class AnyPortRateProvider:
+    """Minimal port implementation: only rate(stock_type, currency)."""
+
+    def __init__(self, rates):
+        self._rates = rates
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        return self._rates[(stock_type, currency)]
+
+
+def test_rate_be_002_1_s1_the_domain_service_calls_only_the_port_interface():
+    # GIVEN the Valuation Domain Service is configured with any object
+    # exposing rate(stock_type, currency)
+    rates = AnyPortRateProvider({("bitcoin", "USD"): 120})
+    service = ValuationService(rates)
+    wallet = Wallet([Stock(2, "bitcoin")])
+
+    # WHEN the domain service values a wallet
+    result = service.value(wallet, "USD")
+
+    # THEN rates are obtained exclusively through that interface
+    assert rates.lookups == [("bitcoin", "USD")]
+    assert result.total == 240
+    # AND no provider-specific HTTP types, field names or URLs appear
+    # in the domain service
+    domain_source = (
+        Path(__file__).parent.parent / "src" / "wallet" / "valuation.py"
+    ).read_text()
+    for marker in ("http", "url", "boto3", "requests", "example.com", "payload"):
+        assert marker not in domain_source.lower()
