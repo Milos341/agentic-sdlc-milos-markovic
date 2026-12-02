@@ -281,3 +281,188 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 **THEN**
 * Pytest collects tests from the `tests/` directory without import or discovery errors
 * The command exits with code 0 when all discovered tests pass
+
+
+---
+
+## WALLET-STORY-002: View my wallet
+
+**AS A** investor
+**I WANT** to see the stocks (stock type and quantity) currently in my wallet
+**SO THAT** I know what I hold before requesting a valuation
+
+**Priority:** Supporting
+
+**Architecture references:**
+- Chapter 1, FR-1 (Manage wallet stocks) and FR-4 (Expose API access)
+- Chapter 3, section 3.2, I-1 (stored wallet representation as output)
+- Chapter 5, section 5.2 (Wallet API Handler, Wallet Application Service, `WalletRepository` port, DynamoDB Wallet Repository)
+- Chapter 8, section 8.5 (Persistence) and section 8.3 (Wallet not found mapping); Chapter 10, QS-7
+
+### WALLET-STORY-002-S1: Wallet contents are returned
+
+**GIVEN**
+* I have a wallet containing 2 "bitcoin" and 3 "petroleum"
+
+**WHEN**
+* I request to view my wallet
+
+**THEN**
+* The response lists both stocks, each with its stock type and quantity
+
+### WALLET-STORY-002-S2: Unknown wallet is reported as not found
+
+**GIVEN**
+* No wallet exists for the requested identifier
+
+**WHEN**
+* I request to view that wallet
+
+**THEN**
+* The response is a not-found error (HTTP 404 or the contract equivalent)
+* No stock list is returned
+
+> **Open question:** The route and response schema of the view-wallet operation are defined in the API contract, which is not yet written (TD-3).
+>
+> **Open question:** A wallet item is only persisted when a stock is added (`src/wallet/persistence.py`), so a wallet that was never populated loads as `None` and is treated as not found. Whether such a wallet should instead be returned as an empty wallet is a contract decision the architecture does not make.
+
+---
+
+### Frontend sub-stories
+
+Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chapter 3, business scope). The system is an HTTP API; the investor reads the wallet over HTTPS/JSON (Chapter 3, section 3.2, I-1).
+
+---
+
+### Backend sub-stories
+
+#### WALLET-BE-002.1: HTTP endpoint to view a wallet
+
+**Parent:** WALLET-STORY-002
+**Architecture references:** Chapter 5, section 5.2 (Wallet API Handler); Chapter 8, section 8.3 (Wallet not found -> HTTP 404); QS-7; TD-3; `src/wallet/api_handler.py` (`WalletNotFound` mapping pattern)
+
+##### WALLET-BE-002.1-S1: Valid view request
+
+**GIVEN**
+* The Wallet API Handler receives a view request for a wallet identifier that exists with 2 "bitcoin" and 3 "petroleum"
+
+**WHEN**
+* The handler processes the request
+
+**THEN**
+* The "get wallet" use case is called with the wallet identifier
+* The handler returns a success response listing both stocks with type and quantity
+
+##### WALLET-BE-002.1-S2: Unknown wallet is mapped to not found
+
+**GIVEN**
+* The "get wallet" use case returns a `WalletNotFound` result
+
+**WHEN**
+* The handler maps the use case result to HTTP
+
+**THEN**
+* The client receives an HTTP 404 with the error code `wallet_not_found`
+* The response contains no stock list and no stack trace
+
+#### WALLET-BE-002.2: Get wallet use case and repository contract
+
+**Parent:** WALLET-STORY-002
+**Architecture references:** Chapter 5, section 5.2 (Wallet Application Service, DynamoDB Wallet Repository); Chapter 8, section 8.5; ADR-002; `src/wallet/persistence.py` (`load` returns `None` for a missing item), `src/wallet/use_cases.py` (`WalletNotFound`)
+
+##### WALLET-BE-002.2-S1: Wallet is loaded through the repository
+
+**GIVEN**
+* A fake WalletRepository holds a wallet with 2 "bitcoin" and 3 "petroleum" for identifier "wallet-1"
+
+**WHEN**
+* The use case gets the wallet for "wallet-1"
+
+**THEN**
+* The repository is asked to load the wallet by its identifier
+* The result contains the stocks "bitcoin" 2 and "petroleum" 3
+
+##### WALLET-BE-002.2-S2: Missing wallet returns WalletNotFound
+
+**GIVEN**
+* A fake WalletRepository returns `None` for identifier "wallet-unknown"
+
+**WHEN**
+* The use case gets the wallet for "wallet-unknown"
+
+**THEN**
+* A `WalletNotFound` result is returned
+* No stock list is constructed
+
+---
+
+### Infrastructure sub-stories
+
+#### WALLET-INFRA-002.1: The Dockerfile builds successfully
+
+**Parent:** WALLET-STORY-002
+**Architecture references:** Chapter 7, sections 7.2 and 7.3; ADR-001; TC-4; `Dockerfile`; `.github/workflows/ci.yml`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### WALLET-INFRA-002.1-S1: Docker image builds
+
+**GIVEN**
+* The repository contains a `Dockerfile` based on `python:3.12-slim` and a valid `requirements.txt`
+
+**WHEN**
+* A developer runs `docker build -t kata-tests .`
+
+**THEN**
+* The command exits with code 0
+* A Docker image tagged `kata-tests` is produced
+
+#### WALLET-INFRA-002.2: The test suite runs inside the Docker container
+
+**Parent:** WALLET-STORY-002
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `.github/workflows/ci.yml`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### WALLET-INFRA-002.2-S1: Pytest executes in the container
+
+**GIVEN**
+* The `kata-tests` Docker image has been built successfully
+
+**WHEN**
+* A developer runs `docker run --rm kata-tests`
+
+**THEN**
+* The command exits with code 0
+* Pytest runs the tests under `tests/` and reports all tests passed
+
+#### WALLET-INFRA-002.3: Dependencies are installed correctly
+
+**Parent:** WALLET-STORY-002
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `requirements.txt`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### WALLET-INFRA-002.3-S1: Requirements are installed during image build
+
+**GIVEN**
+* `requirements.txt` declares the project test dependencies (including `pytest>=8.0`)
+
+**WHEN**
+* A developer runs `docker build -t kata-tests .`
+
+**THEN**
+* The build step `pip install --no-cache-dir -r requirements.txt` completes with exit code 0
+* The resulting image contains the installed dependencies required to run `pytest`
+
+#### WALLET-INFRA-002.4: The project structure supports pytest discovery
+
+**Parent:** WALLET-STORY-002
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `tests/`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### WALLET-INFRA-002.4-S1: Pytest discovers tests from the tests directory
+
+**GIVEN**
+* The source code is copied to `/app/src` and the tests are copied to `/app/tests` in the Docker image
+* The container default command is `pytest tests/ -v --tb=short`
+
+**WHEN**
+* A developer runs `docker run --rm kata-tests`
+
+**THEN**
+* Pytest collects tests from the `tests/` directory without import or discovery errors
+* The command exits with code 0 when all discovered tests pass
