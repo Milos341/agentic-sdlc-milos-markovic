@@ -234,3 +234,38 @@ def test_rate_be_001_3_s2_provider_error_signal_is_mapped_explicitly():
     # AND no normalized exchange rate is returned to the domain
     # (the lookups happened, the errors propagated, nothing else)
     assert exploding.urls == ["https://rates.example.com/rates?from=bitcoin&to=USD"]
+
+
+def test_rate_story_001_s1_valuation_uses_a_rate_from_the_external_provider():
+    # GIVEN I have a wallet containing 2 stocks of type "bitcoin"
+    # AND the configured external rate provider supplies a
+    # bitcoin-to-USD rate of 100
+    from wallet.rate_provider import HttpRateProvider
+    from wallet.use_cases import CalculateWalletValueUseCase
+    from wallet.valuation import ValuationService
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=bitcoin&to=USD": (200, '{"rate": 100}')}
+    )
+    rate_provider = HttpRateProvider(http_get, "https://rates.example.com")
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin")])), ValuationService(rate_provider)
+    )
+
+    # WHEN I request the value of my wallet in USD
+    result = use_case.calculate("wallet-1", "USD")
+
+    # THEN the system requests the bitcoin-to-USD rate from the external
+    # provider over HTTPS/REST
+    assert http_get.urls == ["https://rates.example.com/rates?from=bitcoin&to=USD"]
+    # AND the response contains a total of 200 USD, computed with the
+    # rate supplied by the provider
+    assert result.total == 200
+    assert result.currency == "USD"
