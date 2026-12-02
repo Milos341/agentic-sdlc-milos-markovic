@@ -1,6 +1,10 @@
 """Tests for VALUATION-STORY-001, backend sub-stories BE-001.1 to BE-001.3."""
 
+import ast
 import json
+from pathlib import Path
+
+import pytest
 
 from wallet.api_handler import WalletApiHandler
 from wallet.domain import Stock, Wallet
@@ -234,3 +238,71 @@ def test_valuation_be_001_3_s2_rates_are_requested_per_stock_type_not_per_unit()
     assert rates.lookups == [("bitcoin", "USD"), ("petroleum", "USD")]
     # AND the total equals 2 * the bitcoin rate plus 3 * the petroleum rate
     assert result.total == 2 * bitcoin_to_usd + 3 * petroleum_to_usd
+
+
+FORBIDDEN_DOMAIN_IMPORTS = {
+    "boto3",
+    "botocore",
+    "requests",
+    "urllib3",
+    "httpx",
+    "urllib",
+    "http",
+    "socket",
+}
+
+
+def _imported_module_roots(source_path):
+    """Return the top-level module names imported by a Python source file."""
+
+    tree = ast.parse(source_path.read_text())
+    roots = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            roots.add(node.module.split(".")[0])
+    return roots
+
+
+class RateLookupError(Exception):
+    """Test-local failure raised by the fake provider."""
+
+
+class RaisingRateProvider:
+    """Fake RateProvider that fails a rate lookup with a given error."""
+
+    def __init__(self, error):
+        self._error = error
+
+    def rate(self, stock_type, currency):
+        raise self._error
+
+
+def test_valuation_be_001_3_s3_domain_rules_run_without_aws_or_http_dependencies():
+    # GIVEN the Valuation Domain Service is configured with a fake RateProvider
+    # AND no AWS services and no external HTTP provider are available
+    wallet = Wallet([Stock(2, "bitcoin")])
+    service = ValuationService(FakeRateProvider({("bitcoin", "USD"): 100}))
+    error = RateLookupError("rate unavailable")
+    failing_service = ValuationService(RaisingRateProvider(error))
+
+    # WHEN the valuation unit tests are run
+    wallet_source = Path(__file__).parent.parent / "src" / "wallet"
+    imported_roots = set().union(
+        _imported_module_roots(wallet_source / "valuation.py"),
+        _imported_module_roots(wallet_source / "domain.py"),
+    )
+    result = service.value(wallet, "USD")
+    partial_result = None
+    with pytest.raises(RateLookupError) as exc_info:
+        partial_result = failing_service.value(wallet, "USD")
+
+    # THEN the domain rules execute directly through the RateProvider port
+    assert result.total == 200
+    assert result.currency == "USD"
+    # AND normal and failure cases are covered without network or cloud dependencies
+    assert exc_info.value is error
+    assert partial_result is None
+    assert not isinstance(partial_result, ValuationResult)
+    assert imported_roots.isdisjoint(FORBIDDEN_DOMAIN_IMPORTS)
