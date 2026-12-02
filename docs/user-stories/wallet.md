@@ -322,9 +322,9 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The response is a not-found error (HTTP 404 or the contract equivalent)
 * No stock list is returned
 
-> **Open question:** The route and response schema of the view-wallet operation are defined in the API contract, which is not yet written (TD-3).
+> **Decision:** The view-wallet operation is `GET /wallets/{walletId}`, handled by a new `GetWalletApiHandler` that calls `GetWalletUseCase(repository).get(wallet_id)`. A success response is 200 with `{"walletId": ..., "stocks": [{"stockType": ..., "quantity": ...}]}`; an unknown wallet returns 404 with `{"error": "wallet_not_found", "message": "Wallet not found"}`.
 >
-> **Open question:** A wallet item is only persisted when a stock is added (`src/wallet/persistence.py`), so a wallet that was never populated loads as `None` and is treated as not found. Whether such a wallet should instead be returned as an empty wallet is a contract decision the architecture does not make.
+> **Decision:** A wallet that was saved with no stocks loads as an empty wallet and returns 200 with an empty `stocks` list. A wallet that was never saved loads as `None` and is treated as not found (404), the contract the use cases rely on.
 
 ---
 

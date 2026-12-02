@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from wallet.api_handler import AddStockApiHandler
+from wallet.api_handler import AddStockApiHandler, GetWalletApiHandler
 from wallet.domain import InvalidQuantityError, Stock, Wallet
 from wallet.persistence import DynamoDbWalletRepository
 from wallet.use_cases import (
@@ -361,3 +361,42 @@ def test_wallet_be_002_2_s2_missing_wallet_returns_wallet_not_found():
     assert result.wallet_id == "wallet-unknown"
     # AND no stock list is constructed
     assert not hasattr(result, "stocks")
+
+
+class FakeGetWalletUseCase:
+    """Fake use case: records calls and returns a fixed wallet."""
+
+    def __init__(self, result):
+        self._result = result
+        self.calls = []
+
+    def get(self, wallet_id):
+        self.calls.append(wallet_id)
+        return self._result
+
+
+def test_wallet_be_002_1_s1_handler_calls_use_case_and_lists_stocks():
+    # GIVEN the handler receives a view request for a wallet identifier
+    # that exists with 2 "bitcoin" and 3 "petroleum"
+    use_case = FakeGetWalletUseCase(
+        Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])
+    )
+    handler = GetWalletApiHandler(use_case)
+    event = {"pathParameters": {"walletId": "wallet-1"}}
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the "get wallet" use case is called with the wallet identifier
+    assert use_case.calls == ["wallet-1"]
+    # AND the handler returns a success response listing both stocks
+    # with type and quantity
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body == {
+        "walletId": "wallet-1",
+        "stocks": [
+            {"stockType": "bitcoin", "quantity": 2},
+            {"stockType": "petroleum", "quantity": 3},
+        ],
+    }

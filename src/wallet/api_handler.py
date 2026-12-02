@@ -80,3 +80,24 @@ class AddStockApiHandler:
         except (KeyError, TypeError, json.JSONDecodeError):
             return None
         return body if isinstance(body, dict) else None
+
+
+class GetWalletApiHandler:
+    """Entry adapter for viewing a wallet: parses the request, calls the use case."""
+
+    def __init__(self, get_wallet_use_case):
+        self._get_wallet_use_case = get_wallet_use_case
+
+    def handle(self, event):
+        wallet_id = event["pathParameters"]["walletId"]
+        result = self._get_wallet_use_case.get(wallet_id)
+        return _response(
+            200,
+            {
+                "walletId": wallet_id,
+                "stocks": [
+                    {"stockType": stock.stock_type, "quantity": stock.quantity}
+                    for stock in result.stocks
+                ],
+            },
+        )
