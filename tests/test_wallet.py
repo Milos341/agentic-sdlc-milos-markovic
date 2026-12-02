@@ -15,6 +15,7 @@ from wallet.persistence import DynamoDbWalletRepository
 from wallet.use_cases import (
     AddStockToWalletUseCase,
     GetWalletUseCase,
+    UpdateStockQuantityUseCase,
     WalletNotFound,
 )
 from wallet.valuation import ValuationResult
@@ -687,3 +688,16 @@ def test_wallet_be_004_2_s1_domain_refuses_zero_or_negative_quantities():
         # THEN InvalidQuantityError is raised
         # AND the wallet's stocks are unchanged
         assert wallet.stocks == []
+
+
+def test_wallet_be_003_2_s1_updating_a_quantity_replaces_the_existing_entry():
+    # GIVEN a fake WalletRepository holds a wallet with "bitcoin" 5
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(5, "bitcoin")])})
+    use_case = UpdateStockQuantityUseCase(repository)
+
+    # WHEN the use case sets the "bitcoin" quantity to 3
+    use_case.update("wallet-1", "bitcoin", 3)
+
+    # THEN the wallet saved through the repository contains
+    # a single "bitcoin" stock with quantity 3
+    assert repository.saved["wallet-1"].stocks == [Stock(3, "bitcoin")]

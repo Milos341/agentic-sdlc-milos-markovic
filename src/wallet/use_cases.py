@@ -22,6 +22,18 @@ class AddStockToWalletUseCase:
         self._wallet_repository.save(wallet_id, wallet)
 
 
+class UpdateStockQuantityUseCase:
+    def __init__(self, wallet_repository):
+        self._wallet_repository = wallet_repository
+
+    def update(self, wallet_id, stock_type, quantity):
+        wallet = self._wallet_repository.load(wallet_id)
+        if wallet is None:
+            return WalletNotFound(wallet_id=wallet_id)
+        wallet.set_stock_quantity(stock_type, quantity)
+        self._wallet_repository.save(wallet_id, wallet)
+
+
 class GetWalletUseCase:
     def __init__(self, wallet_repository):
         self._wallet_repository = wallet_repository
