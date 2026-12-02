@@ -644,3 +644,31 @@ def test_wallet_be_004_1_s3_missing_stock_type_is_rejected():
     assert use_case.calls == []
     # AND the error response contains no stack trace or internal details
     assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_004_1_s4_missing_target_currency_is_rejected():
+    # GIVEN the WalletApiHandler receives a valuation request
+    # without a target currency
+    use_case = FakeCalculateWalletValueUseCase(
+        ValuationResult(total=206, currency="USD")
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {},
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN a 400 error with the code missing_currency is returned
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body == {
+        "error": "missing_currency",
+        "message": "Target currency is required",
+    }
+    # AND the "calculate wallet value" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
