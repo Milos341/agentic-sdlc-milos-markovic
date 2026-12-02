@@ -1,6 +1,6 @@
 # User Stories: Inventory and Pareto Progress
 
-This directory contains testable user stories derived from the architecture in `architecture/` (arc42 Chapters 1-12 and the PlantUML sources in `architecture/diagrams/`). Bundles are written one at a time and each requires approval before the next is started.
+This directory contains testable user stories derived from the architecture in `docs/architecture/` (arc42 Chapters 1-12 and the PlantUML sources in `docs/architecture/diagrams/`). Bundles are written one at a time and each requires approval before the next is started.
 
 ## Domains and components extracted from the architecture
 
