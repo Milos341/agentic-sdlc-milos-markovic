@@ -192,3 +192,45 @@ def test_rate_be_001_3_s1_malformed_provider_response_is_rejected():
 
     # AND no default, estimated or invented rate is substituted
     # (the error propagates to the caller, no rate value escapes)
+
+
+class ExplodingHttpGet:
+    """Fake http_get that fails like a network error."""
+
+    def __init__(self):
+        self.urls = []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        raise ConnectionError("provider unreachable")
+
+
+def test_rate_be_001_3_s2_provider_error_signal_is_mapped_explicitly():
+    # GIVEN the mocked provider returns an error response
+    # for the requested stock type/currency pair
+    from wallet.domain import RateProviderError
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {
+            "https://rates.example.com/rates?from=bitcoin&to=USD": (
+                500,
+                '{"error": "rate unavailable"}',
+            )
+        }
+    )
+    provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+    # WHEN the adapter processes the response
+    # THEN an application/domain-relevant rate-provider error is raised
+    with pytest.raises(RateProviderError):
+        provider.rate("bitcoin", "USD")
+
+    # AND the same mapping applies when the provider call itself fails
+    exploding = ExplodingHttpGet()
+    failing_provider = HttpRateProvider(exploding, "https://rates.example.com")
+    with pytest.raises(RateProviderError):
+        failing_provider.rate("bitcoin", "USD")
+    # AND no normalized exchange rate is returned to the domain
+    # (the lookups happened, the errors propagated, nothing else)
+    assert exploding.urls == ["https://rates.example.com/rates?from=bitcoin&to=USD"]
