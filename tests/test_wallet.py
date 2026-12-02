@@ -301,3 +301,25 @@ def test_wallet_story_001_s2_invalid_quantity_is_rejected_and_wallet_unchanged()
     # AND the wallet is unchanged: nothing was saved
     assert repository.saved == {}
     assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]
+
+
+def test_wallet_story_001_s3_missing_stock_type_is_rejected_and_wallet_unchanged():
+    # GIVEN I have a wallet holding one "petroleum" stock with quantity 3
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(3, "petroleum")])})
+    handler = _wire_add_stock_endpoint(repository)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"quantity": 2}),
+    }
+
+    # WHEN I add a stock without a stock type
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a clear validation error (HTTP 4xx)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "missing_stock_type"
+    assert body["message"]
+    # AND the wallet is unchanged: nothing was saved
+    assert repository.saved == {}
+    assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]
