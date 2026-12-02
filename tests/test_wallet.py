@@ -463,3 +463,19 @@ def test_wallet_story_002_s2_unknown_wallet_is_reported_as_not_found():
     assert body == {"error": "wallet_not_found", "message": "Wallet not found"}
     # AND no stock list is returned
     assert "stocks" not in body
+
+
+def test_wallet_story_002_s3_saved_wallet_with_no_stocks_returns_an_empty_list():
+    # GIVEN a wallet that was saved with no stocks
+    repository = FakeWalletRepository({"wallet-1": Wallet([])})
+    handler = _wire_get_wallet_endpoint(repository)
+    event = {"pathParameters": {"walletId": "wallet-1"}}
+
+    # WHEN I request to view that wallet
+    response = handler.handle(event)
+
+    # THEN the wallet loads and returns 200 with an empty list
+    # (decided open question: a saved empty wallet is not "not found")
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body == {"walletId": "wallet-1", "stocks": []}
