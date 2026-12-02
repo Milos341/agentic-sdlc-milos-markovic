@@ -306,3 +306,27 @@ def test_valuation_be_001_3_s3_domain_rules_run_without_aws_or_http_dependencies
     assert partial_result is None
     assert not isinstance(partial_result, ValuationResult)
     assert imported_roots.isdisjoint(FORBIDDEN_DOMAIN_IMPORTS)
+
+
+def test_valuation_story_001_s1_end_to_end_request_returns_total_and_currency():
+    # GIVEN a wallet with 2 "bitcoin" and 3 "petroleum"
+    wallet = Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])
+    repository = FakeWalletRepository({"wallet-1": wallet})
+    # AND a fake rate provider supplying 100 USD per bitcoin and 2 USD per petroleum
+    rates = FakeRateProvider({("bitcoin", "USD"): 100, ("petroleum", "USD"): 2})
+    # AND the real handler, use case and domain service are wired together
+    use_case = CalculateWalletValueUseCase(repository, ValuationService(rates))
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN the investor requests the value of the wallet in USD
+    response = handler.handle(event)
+
+    # THEN the response is a 200 success
+    assert response["statusCode"] == 200
+    assert response["headers"] == {"Content-Type": "application/json"}
+    # AND the body contains a total of 206 USD
+    assert json.loads(response["body"]) == {"total": 206, "currency": "USD"}
