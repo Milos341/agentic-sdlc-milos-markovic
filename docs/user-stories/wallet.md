@@ -739,9 +739,11 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The response is a 404 with the error code `wallet_not_found`
 * No wallet is created
 
-> **Open question:** The route, HTTP method and request schema for update/remove are part of the API contract, which is not yet defined (TD-3).
+> **Decision:** The update operation is `PUT /wallets/{walletId}/stocks/{stockType}` with body `{"quantity": n}`, and the removal operation is `DELETE /wallets/{walletId}/stocks/{stockType}`. Both are handled by one `StockApiHandler(update_use_case, remove_use_case)` that dispatches on `event["httpMethod"]`. A successful update returns 200 with `{"walletId", "stockType", "quantity"}`; a successful removal returns 200 with `{"walletId", "stockType", "removed": true}`; an unknown wallet returns 404 with `wallet_not_found` through the existing `_error` helper.
 >
-> **Open question:** The domain rejects quantities <= 0 with `InvalidQuantityError` (`src/wallet/domain.py`), so setting a quantity to zero cannot be used to remove a stock; removal must be a separate operation. Idempotency semantics of both operations (for example, removing a stock type that is not present) are a later contract decision (Chapter 8, section 8.5).
+> **Decision:** Setting a quantity to zero cannot be used to remove a stock: `Wallet.set_stock_quantity(stock_type, quantity)` replaces the entry and raises `InvalidQuantityError` for `quantity <= 0`, and removal is the separate operation `Wallet.remove_stock(stock_type)`, driven by `RemoveStockUseCase`.
+>
+> **Open question:** Idempotency semantics of both operations (for example, updating or removing a stock type that is not present in the wallet) is a later contract decision (Chapter 8, section 8.5). The case of a stock type that is not in the wallet is not implemented.
 
 ---
 

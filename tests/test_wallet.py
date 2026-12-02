@@ -8,6 +8,7 @@ import pytest
 from wallet.api_handler import (
     AddStockApiHandler,
     GetWalletApiHandler,
+    StockApiHandler,
     WalletApiHandler,
 )
 from wallet.domain import InvalidQuantityError, Stock, Wallet
@@ -741,3 +742,68 @@ def test_wallet_be_003_2_s3_no_save_happens_for_a_missing_wallet():
         assert result.wallet_id == "wallet-x"
         # AND the repository is not asked to save anything
         assert repository.saved == {}, action_name
+
+
+class RecordingUpdateUseCase:
+    """Fake update use case: records calls and returns a fixed result."""
+
+    def __init__(self, result=None):
+        self.result = result
+        self.calls = []
+
+    def update(self, wallet_id, stock_type, quantity):
+        self.calls.append((wallet_id, stock_type, quantity))
+        return self.result
+
+
+class RecordingRemoveUseCase:
+    """Fake remove use case: records calls and returns a fixed result."""
+
+    def __init__(self, result=None):
+        self.result = result
+        self.calls = []
+
+    def remove(self, wallet_id, stock_type):
+        self.calls.append((wallet_id, stock_type))
+        return self.result
+
+
+def test_wallet_be_003_1_s1_valid_update_and_remove_request():
+    # GIVEN the handler receives a request for an existing wallet
+    # with a stock type and a valid new quantity (update)
+    # or a stock type (remove)
+    update_use_case = RecordingUpdateUseCase()
+    remove_use_case = RecordingRemoveUseCase()
+    handler = StockApiHandler(update_use_case, remove_use_case)
+    update_event = {
+        "httpMethod": "PUT",
+        "pathParameters": {"walletId": "wallet-1", "stockType": "bitcoin"},
+        "body": json.dumps({"quantity": 3}),
+    }
+    remove_event = {
+        "httpMethod": "DELETE",
+        "pathParameters": {"walletId": "wallet-1", "stockType": "bitcoin"},
+    }
+
+    # WHEN the handler processes the requests
+    update_response = handler.handle(update_event)
+    remove_response = handler.handle(remove_event)
+
+    # THEN the corresponding use case is called with the wallet
+    # identifier and parsed values
+    assert update_use_case.calls == [("wallet-1", "bitcoin", 3)]
+    assert remove_use_case.calls == [("wallet-1", "bitcoin")]
+    # AND a success response confirming the resulting stock or removal
+    # is returned
+    assert update_response["statusCode"] == 200
+    assert json.loads(update_response["body"]) == {
+        "walletId": "wallet-1",
+        "stockType": "bitcoin",
+        "quantity": 3,
+    }
+    assert remove_response["statusCode"] == 200
+    assert json.loads(remove_response["body"]) == {
+        "walletId": "wallet-1",
+        "stockType": "bitcoin",
+        "removed": True,
+    }
