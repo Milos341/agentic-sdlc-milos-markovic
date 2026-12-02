@@ -106,6 +106,32 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The use case is not called
 * The error response contains no stack trace or internal details
 
+##### WALLET-BE-001.1-S4: Invalid JSON body is rejected
+
+**GIVEN**
+* The Wallet API Handler receives a request whose body is not valid JSON
+
+**WHEN**
+* The handler processes the request
+
+**THEN**
+* The handler returns a 400 error with the code `invalid_body`
+* The "add stock" use case is not called
+* The error response contains no stack trace or internal details
+
+##### WALLET-BE-001.1-S5: Non-numeric quantity is rejected
+
+**GIVEN**
+* The Wallet API Handler receives a request with a non-numeric quantity
+
+**WHEN**
+* The handler processes the request
+
+**THEN**
+* The handler returns a 400 error with the code `invalid_quantity`
+* The "add stock" use case is not called
+* The error response contains no stack trace or internal details
+
 #### WALLET-BE-001.2: Add-stock use case and domain rules
 
 **Parent:** WALLET-STORY-001
