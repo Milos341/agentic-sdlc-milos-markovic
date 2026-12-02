@@ -330,3 +330,34 @@ def test_valuation_story_001_s1_end_to_end_request_returns_total_and_currency():
     assert response["headers"] == {"Content-Type": "application/json"}
     # AND the body contains a total of 206 USD
     assert json.loads(response["body"]) == {"total": 206, "currency": "USD"}
+
+
+def test_valuation_story_001_s2_end_to_end_uses_chosen_currency_rates():
+    # GIVEN the same wallet with 2 "bitcoin" and 3 "petroleum"
+    wallet = Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])
+    repository = FakeWalletRepository({"wallet-1": wallet})
+    # AND a fake rate provider holding BOTH USD and EUR rates
+    rates = FakeRateProvider(
+        {
+            ("bitcoin", "USD"): 100,
+            ("petroleum", "USD"): 2,
+            ("bitcoin", "EUR"): 90,
+            ("petroleum", "EUR"): 2,
+        }
+    )
+    # AND the real handler, use case and domain service are wired together
+    use_case = CalculateWalletValueUseCase(repository, ValuationService(rates))
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "EUR"},
+    }
+
+    # WHEN the investor requests the value of the same wallet in EUR
+    response = handler.handle(event)
+
+    # THEN the response is a 200 success
+    assert response["statusCode"] == 200
+    assert response["headers"] == {"Content-Type": "application/json"}
+    # AND the body contains the EUR total 186 (2 * 90 + 3 * 2), not the USD total 206
+    assert json.loads(response["body"]) == {"total": 186, "currency": "EUR"}
