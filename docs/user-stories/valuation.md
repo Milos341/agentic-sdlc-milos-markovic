@@ -451,3 +451,192 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 **THEN**
 * Pytest collects tests from the `tests/` directory without import or discovery errors
 * The command exits with code 0 when all discovered tests pass
+
+
+---
+
+## VALUATION-STORY-003: Unsupported currency or stock type
+
+**AS A** investor
+**I WANT** a clear error when my wallet contains a stock type or requests a target currency that cannot be converted
+**SO THAT** I know the valuation is impossible instead of receiving a wrong total
+
+**Priority:** Supporting
+
+**Architecture references:**
+- Chapter 8, section 8.1 (Stock type and Currency: supported types/conversion rules must be defined consistently) and section 8.3 (validation, no partial valuation)
+- Chapter 8, section 8.4 (adapter validates/normalizes external data)
+- Chapter 10, QS-8 (adding stock types/currencies with localized change); R-2
+
+### VALUATION-STORY-003-S1: Unsupported stock type produces an explicit error
+
+**GIVEN**
+* I have a wallet containing a stock of type "gold"
+* No exchange rate exists for "gold" to USD
+
+**WHEN**
+* I request the value of my wallet in USD
+
+**THEN**
+* The response is an error indicating that valuation is unavailable
+* No rate is invented or substituted and no total value is returned
+
+### VALUATION-STORY-003-S2: Unsupported target currency produces an explicit error
+
+**GIVEN**
+* I have a wallet containing 2 "bitcoin"
+* No rates to "CHF" exist for any stock type
+
+**WHEN**
+* I request the value of my wallet in CHF
+
+**THEN**
+* The response is an error indicating that valuation is unavailable
+* The total is not computed in a different currency as a fallback
+
+> **Open question:** The set of supported stock types and currencies, and where it is validated (domain list, adapter mapping or provider response), is not decided by the architecture (Chapter 8, section 8.1: "must be defined consistently" but no list is given). The current `ValuationService` (`src/wallet/valuation.py`) has no type list and forwards every stock type to the provider.
+>
+> **Open question:** Whether "unsupported pair" and "provider failure" must produce distinguishable error codes is an API contract decision (TD-3). Both currently surface as `RateProviderError` (`src/wallet/domain.py`).
+
+---
+
+### Frontend sub-stories
+
+Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chapter 3, business scope). The system is an HTTP API; the investor observes the error through the HTTPS/JSON response.
+
+---
+
+### Backend sub-stories
+
+#### VALUATION-BE-003.1: Adapter maps a missing rate for an unsupported pair to an explicit error
+
+**Parent:** VALUATION-STORY-003
+**Architecture references:** Chapter 5, section 5.2 (Exchange Rate Provider Adapter); Chapter 8, sections 8.3 and 8.4; R-2; `src/wallet/rate_provider.py` (`HttpRateProvider`)
+
+##### VALUATION-BE-003.1-S1: Non-200 provider response for a pair raises RateProviderError
+
+**GIVEN**
+* The mocked provider returns a non-200 status for the requested stock type/currency pair
+
+**WHEN**
+* The adapter is asked for that rate
+
+**THEN**
+* `RateProviderError` is raised
+* No rate value is returned and no default rate is invented
+
+##### VALUATION-BE-003.1-S2: Response without a usable rate raises RateProviderError
+
+**GIVEN**
+* The mocked provider returns 200 with a body that has no `rate` field or a non-numeric rate
+
+**WHEN**
+* The adapter processes the response
+
+**THEN**
+* `RateProviderError` is raised
+* No rate value is returned to the domain
+
+#### VALUATION-BE-003.2: Domain performs no fallback conversion
+
+**Parent:** VALUATION-STORY-003
+**Architecture references:** Chapter 5, section 5.2 (Valuation Domain Service, `RateProvider` port); Chapter 8, section 8.1 (Valuation must not be partial or estimated); QS-2; `src/wallet/valuation.py`
+
+##### VALUATION-BE-003.2-S1: An unconvertible stock type aborts the valuation
+
+**GIVEN**
+* A wallet holds 2 "bitcoin" and 1 "gold"
+* A fake RateProvider returns a bitcoin-to-USD rate and raises `RateProviderError` for gold
+
+**WHEN**
+* The Valuation Domain Service computes the wallet value in USD
+
+**THEN**
+* `RateProviderError` propagates to the caller
+* No partial total (bitcoin only) is produced or returned
+
+##### VALUATION-BE-003.2-S2: No alternative currency is tried
+
+**GIVEN**
+* A wallet holds 2 "bitcoin"
+* A fake RateProvider raises `RateProviderError` for every bitcoin-to-CHF request
+
+**WHEN**
+* The wallet value is computed in CHF
+
+**THEN**
+* The valuation fails with `RateProviderError`
+* The service does not request any rate for a different target currency and returns no `ValuationResult`
+
+---
+
+### Infrastructure sub-stories
+
+#### VALUATION-INFRA-003.1: The Dockerfile builds successfully
+
+**Parent:** VALUATION-STORY-003
+**Architecture references:** Chapter 7, sections 7.2 and 7.3; ADR-001; TC-4; `Dockerfile`; `.github/workflows/ci.yml`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### VALUATION-INFRA-003.1-S1: Docker image builds
+
+**GIVEN**
+* The repository contains a `Dockerfile` based on `python:3.12-slim` and a valid `requirements.txt`
+
+**WHEN**
+* A developer runs `docker build -t kata-tests .`
+
+**THEN**
+* The command exits with code 0
+* A Docker image tagged `kata-tests` is produced
+
+#### VALUATION-INFRA-003.2: The test suite runs inside the Docker container
+
+**Parent:** VALUATION-STORY-003
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `.github/workflows/ci.yml`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### VALUATION-INFRA-003.2-S1: Pytest executes in the container
+
+**GIVEN**
+* The `kata-tests` Docker image has been built successfully
+
+**WHEN**
+* A developer runs `docker run --rm kata-tests`
+
+**THEN**
+* The command exits with code 0
+* Pytest runs the tests under `tests/` and reports all tests passed
+
+#### VALUATION-INFRA-003.3: Dependencies are installed correctly
+
+**Parent:** VALUATION-STORY-003
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `requirements.txt`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### VALUATION-INFRA-003.3-S1: Requirements are installed during image build
+
+**GIVEN**
+* `requirements.txt` declares the project test dependencies (including `pytest>=8.0`)
+
+**WHEN**
+* A developer runs `docker build -t kata-tests .`
+
+**THEN**
+* The build step `pip install --no-cache-dir -r requirements.txt` completes with exit code 0
+* The resulting image contains the installed dependencies required to run `pytest`
+
+#### VALUATION-INFRA-003.4: The project structure supports pytest discovery
+
+**Parent:** VALUATION-STORY-003
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `tests/`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### VALUATION-INFRA-003.4-S1: Pytest discovers tests from the tests directory
+
+**GIVEN**
+* The source code is copied to `/app/src` and the tests are copied to `/app/tests` in the Docker image
+* The container default command is `pytest tests/ -v --tb=short`
+
+**WHEN**
+* A developer runs `docker run --rm kata-tests`
+
+**THEN**
+* Pytest collects tests from the `tests/` directory without import or discovery errors
+* The command exits with code 0 when all discovered tests pass
