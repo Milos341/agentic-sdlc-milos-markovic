@@ -412,3 +412,175 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 **THEN**
 * Pytest collects tests from the `tests/` directory without import or discovery errors
 * The command exits with code 0 when all discovered tests pass
+
+
+---
+
+## RATE-STORY-003: Cache exchange rates
+
+**AS A** investor
+**I WANT** exchange rates cached for a short time
+**SO THAT** repeated valuations are fast and provider hiccups do not affect every request
+
+**Priority:** Supporting
+
+**Architecture references:**
+- Chapter 1, Quality Goal 4 (Reliability under external dependency failure)
+- Chapter 8, section 8.4 (Resilience follow-up: caching is not fixed by existing chapters/ADRs)
+- Chapter 11, R-1 and R-4; TD-1 (no resilience policy yet; short-lived rate caching to be evaluated and recorded as an ADR when decided)
+- ADR-004 (consequences: caching behavior must be decided before production hardening)
+
+### RATE-STORY-003-S1: Repeated valuations reuse cached rates
+
+**GIVEN**
+* I request the value of a wallet containing 2 "bitcoin" and 3 "petroleum" in USD
+* The provider supplies both rates
+
+**WHEN**
+* I request the same valuation again within the cache lifetime
+
+**THEN**
+* The provider is not called again for either stock type
+* The total equals the previous total
+
+### RATE-STORY-003-S2: Cached rates expire
+
+**GIVEN**
+* A bitcoin-to-USD rate was cached and the cache lifetime has elapsed
+
+**WHEN**
+* The rate is requested again
+
+**THEN**
+* The provider is called again and the fresh rate is used
+
+> **Open question:** The cache lifetime (TTL), staleness policy and invalidation rules are explicitly deferred by the architecture and must be recorded as an ADR when decided (TD-1; Chapter 8, section 8.4).
+>
+> **Open question:** Whether a stale cached rate may be served while the provider is failing is not decided; ADR-004 favors failing explicitly over returning a potentially outdated valuation. No scenario here asserts stale-serving behavior.
+>
+> **Open question:** The cache scope (per valuation request, per Lambda invocation or per warm container) is not decided; Lambda containers are stateless per request (Chapter 8, section 8.2).
+
+---
+
+### Frontend sub-stories
+
+Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chapter 3, business scope), and caching is internal to the Wallet Function (Chapter 5, section 5.2). The investor only observes faster or slower valuations through the HTTP API.
+
+---
+
+### Backend sub-stories
+
+#### RATE-BE-003.1: Caching RateProvider decorator behind the port
+
+**Parent:** RATE-STORY-003
+**Architecture references:** Chapter 5, section 5.2 (`RateProvider` port, Exchange Rate Provider Adapter); Chapter 8, section 8.4; TD-1; ADR-004; `src/wallet/rate_provider.py` (adapter implementing the port), `src/wallet/valuation.py` (domain depends only on the port)
+
+##### RATE-BE-003.1-S1: A cache hit avoids the underlying provider
+
+**GIVEN**
+* A caching RateProvider wraps a fake underlying provider and a bitcoin-to-USD rate was already fetched
+
+**WHEN**
+* The same bitcoin-to-USD rate is requested again within the cache lifetime
+
+**THEN**
+* The underlying provider is not called
+* The cached rate is returned through the `RateProvider` port
+
+##### RATE-BE-003.1-S2: Cache expiry triggers a fresh call
+
+**GIVEN**
+* A bitcoin-to-USD rate was cached and the entry is expired
+
+**WHEN**
+* The rate is requested again
+
+**THEN**
+* The underlying provider is called once
+* The newly returned rate is passed to the domain and the cache entry is refreshed
+
+##### RATE-BE-003.1-S3: A failing fetch is not masked by the cache
+
+**GIVEN**
+* No cached rate exists for the requested pair
+* The underlying provider raises `RateProviderError`
+
+**WHEN**
+* The caching provider is asked for the rate
+
+**THEN**
+* `RateProviderError` propagates to the caller
+* No rate from a previous, expired entry is served as a fresh rate
+
+---
+
+### Infrastructure sub-stories
+
+#### RATE-INFRA-003.1: The Dockerfile builds successfully
+
+**Parent:** RATE-STORY-003
+**Architecture references:** Chapter 7, sections 7.2 and 7.3; ADR-001; TC-4; TC-5; `Dockerfile`; `.github/workflows/ci.yml`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### RATE-INFRA-003.1-S1: Docker image builds
+
+**GIVEN**
+* The repository contains a `Dockerfile` based on `python:3.12-slim` and a valid `requirements.txt`
+
+**WHEN**
+* A developer runs `docker build -t kata-tests .`
+
+**THEN**
+* The command exits with code 0
+* A Docker image tagged `kata-tests` is produced
+
+#### RATE-INFRA-003.2: The test suite runs inside the Docker container
+
+**Parent:** RATE-STORY-003
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `.github/workflows/ci.yml`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### RATE-INFRA-003.2-S1: Pytest executes in the container
+
+**GIVEN**
+* The `kata-tests` Docker image has been built successfully
+
+**WHEN**
+* A developer runs `docker run --rm kata-tests`
+
+**THEN**
+* The command exits with code 0
+* Pytest runs the tests under `tests/` and reports all tests passed
+
+#### RATE-INFRA-003.3: Dependencies are installed correctly
+
+**Parent:** RATE-STORY-003
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `requirements.txt`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### RATE-INFRA-003.3-S1: Requirements are installed during image build
+
+**GIVEN**
+* `requirements.txt` declares the project test dependencies (including `pytest>=8.0`)
+
+**WHEN**
+* A developer runs `docker build -t kata-tests .`
+
+**THEN**
+* The build step `pip install --no-cache-dir -r requirements.txt` completes with exit code 0
+* The resulting image contains the installed dependencies required to run `pytest`
+
+#### RATE-INFRA-003.4: The project structure supports pytest discovery
+
+**Parent:** RATE-STORY-003
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `tests/`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### RATE-INFRA-003.4-S1: Pytest discovers tests from the tests directory
+
+**GIVEN**
+* The source code is copied to `/app/src` and the tests are copied to `/app/tests` in the Docker image
+* The container default command is `pytest tests/ -v --tb=short`
+
+**WHEN**
+* A developer runs `docker run --rm kata-tests`
+
+**THEN**
+* Pytest collects tests from the `tests/` directory without import or discovery errors
+* The command exits with code 0 when all discovered tests pass
