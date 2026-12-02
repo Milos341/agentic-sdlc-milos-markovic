@@ -177,3 +177,26 @@ def test_wallet_be_001_1_s4_invalid_json_body_is_rejected_without_calling_use_ca
     assert use_case.calls == []
     # AND the error response contains no stack trace or internal details
     assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_001_1_s5_non_numeric_quantity_is_rejected_without_calling_use_case():
+    # GIVEN the Wallet API Handler receives a request with a non-numeric quantity
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": "two"}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the handler returns a 400 error with the code invalid_quantity
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_quantity"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
