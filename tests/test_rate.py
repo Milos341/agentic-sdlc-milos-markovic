@@ -511,3 +511,36 @@ def test_rate_story_002_s1_a_new_provider_is_wired_through_the_same_port():
     assert type(old_use_case._valuation_service) is type(
         new_use_case._valuation_service
     )
+
+
+def test_rate_story_002_s2_tests_run_against_a_fake_provider():
+    # GIVEN the valuation tests are wired to a fake RateProvider
+    from wallet.use_cases import CalculateWalletValueUseCase
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    http_get = FakeHttpGet({})  # the external provider is never wired in
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin")])), ValuationService(rates)
+    )
+
+    # WHEN the test suite runs (this test executes the valuation logic)
+    result = use_case.calculate("wallet-1", "USD")
+
+    # THEN all valuation passes without any call to an external provider
+    assert result.total == 200
+    assert result.currency == "USD"
+    assert rates.lookups == [("bitcoin", "USD")]
+    assert http_get.urls == []
+    # AND the domain sees only the RateProvider port in both cases
+    domain_source = (
+        Path(__file__).parent.parent / "src" / "wallet" / "valuation.py"
+    ).read_text()
+    for marker in ("http", "url", "requests", "boto3"):
+        assert marker not in domain_source.lower()
