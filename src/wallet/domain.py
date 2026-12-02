@@ -9,11 +9,19 @@ class Stock:
     stock_type: str
 
 
+class InvalidQuantityError(ValueError):
+    """Raised when a stock quantity is zero or negative."""
+
+
 class Wallet:
     def __init__(self, stocks):
         self.stocks = list(stocks)
 
     def add_stock(self, stock):
+        if stock.quantity <= 0:
+            raise InvalidQuantityError(
+                f"Quantity must be greater than zero, got {stock.quantity}"
+            )
         for index, existing in enumerate(self.stocks):
             if existing.stock_type == stock.stock_type:
                 self.stocks[index] = Stock(

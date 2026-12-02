@@ -1,6 +1,8 @@
 """Tests for WALLET-STORY-001, backend sub-story BE-001.2."""
 
-from wallet.domain import Stock, Wallet
+import pytest
+
+from wallet.domain import InvalidQuantityError, Stock, Wallet
 from wallet.use_cases import AddStockToWalletUseCase
 
 
@@ -32,3 +34,17 @@ def test_wallet_be_001_2_s1_stock_is_added_to_the_wallet():
     # THEN the wallet saved through the repository contains
     # the stock "bitcoin" with quantity 2
     assert repository.saved["wallet-1"].stocks == [Stock(2, "bitcoin")]
+
+
+def test_wallet_be_001_2_s2_domain_rejects_an_invalid_quantity():
+    # GIVEN a fake WalletRepository holds an empty wallet
+    repository = FakeWalletRepository({"wallet-1": Wallet([])})
+    use_case = AddStockToWalletUseCase(repository)
+
+    # WHEN the use case adds a stock with quantity -5
+    with pytest.raises(InvalidQuantityError):
+        use_case.add_stock("wallet-1", "bitcoin", -5)
+
+    # THEN an invalid-quantity error is raised
+    # AND nothing is saved through the repository
+    assert repository.saved == {}
