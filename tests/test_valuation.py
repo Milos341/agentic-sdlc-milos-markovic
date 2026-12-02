@@ -599,3 +599,29 @@ def test_valuation_be_003_1_s1_non_200_provider_response_for_a_pair_raises_error
     # AND no rate value is returned and no default rate is invented
     # (the lookup happened, the error propagated)
     assert http_get.urls == ["https://rates.example.com/rates?from=gold&to=USD"]
+
+
+def test_valuation_be_003_1_s2_response_without_a_usable_rate_raises_error():
+    # GIVEN the mocked provider returns 200 with a body that has
+    # no rate field or a non-numeric rate
+    from wallet.rate_provider import HttpRateProvider
+
+    unusable_bodies = ["{}", '{"no_rate": 42}', '{"rate": "unavailable"}']
+    for body in unusable_bodies:
+        http_get = FakeHttpGet(
+            {
+                "https://rates.example.com/rates?from=gold&to=USD": (200, body),
+            }
+        )
+        provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+        # WHEN the adapter processes the response
+        # THEN RateProviderError is raised
+        with pytest.raises(RateProviderError):
+            provider.rate("gold", "USD")
+
+    # AND no rate value is returned to the domain
+    # (every lookup raised, nothing escaped the adapter)
+    assert http_get.urls == [
+        "https://rates.example.com/rates?from=gold&to=USD",
+    ]
