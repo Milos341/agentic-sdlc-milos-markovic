@@ -224,3 +224,191 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 **THEN**
 * Pytest collects tests from the `tests/` directory without import or discovery errors
 * The command exits with code 0 when all discovered tests pass
+
+
+---
+
+## RATE-STORY-002: Replace the rate provider
+
+**AS A** developer
+**I WANT** to replace the exchange-rate provider with another one behind the same RateProvider port
+**SO THAT** valuation logic and its tests stay unchanged when the provider changes
+
+**Priority:** Supporting
+
+**Architecture references:**
+- Chapter 1, Quality Goal 2 (Testability / Replaceability) and FR-3
+- Chapter 3, section 3.2, I-2 (provider is replaceable behind the adapter); TC-5
+- Chapter 5, section 5.2 (`RateProvider` port, Exchange Rate Provider Adapter)
+- Chapter 8, section 8.4 (interface-first integration, adapter responsibilities, configuration)
+- Chapter 10, QS-4; ADR-002; R-2
+
+### RATE-STORY-002-S1: A new provider is wired through the same port
+
+**GIVEN**
+* The valuation logic runs against a provider adapter that implements `rate(stock_type, currency)`
+* A new external rate provider must be used instead of the current one
+
+**WHEN**
+* The new provider's adapter is implemented and wired through configuration
+
+**THEN**
+* Valuations return totals computed from the new provider's rates
+* No valuation rule or domain code is modified
+
+### RATE-STORY-002-S2: Tests run against a fake provider
+
+**GIVEN**
+* The valuation tests are wired to a fake RateProvider
+
+**WHEN**
+* The test suite runs
+
+**THEN**
+* All valuation tests pass without any call to an external provider
+* The domain sees only the `RateProvider` port in both cases
+
+> **Open question:** The concrete mechanism for selecting among multiple provider adapters at deployment (for example an environment variable) is not fixed by the architecture; Chapter 8, section 8.4 only states that provider endpoint and settings are deployment configuration.
+>
+> **Open question:** Authentication of a replacement provider (credentials, API keys, secret store) is a later decision (Chapter 8, section 8.6).
+
+---
+
+### Frontend sub-stories
+
+Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chapter 3, business scope), and the rate-provider integration is internal to the Wallet Function (Chapter 5, section 5.2). The investor only observes the resulting valuation through the HTTP API.
+
+---
+
+### Backend sub-stories
+
+#### RATE-BE-002.1: Any rate source works behind the RateProvider port
+
+**Parent:** RATE-STORY-002
+**Architecture references:** Chapter 5, section 5.2 (`RateProvider` port, Valuation Domain Service); Chapter 8, section 8.4; ADR-002; QS-3; QS-4; `src/wallet/valuation.py` (`ValuationService` depends only on `rate(stock_type, currency)`)
+
+##### RATE-BE-002.1-S1: The domain service calls only the port interface
+
+**GIVEN**
+* The Valuation Domain Service is configured with any object exposing `rate(stock_type, currency)`
+
+**WHEN**
+* The domain service values a wallet
+
+**THEN**
+* Rates are obtained exclusively through that interface
+* No provider-specific HTTP types, field names or URLs appear in the domain service
+
+##### RATE-BE-002.1-S2: Adapter dependencies are injected, not embedded
+
+**GIVEN**
+* `HttpRateProvider` (`src/wallet/rate_provider.py`) receives its HTTP callable and base URL through the constructor
+
+**WHEN**
+* The adapter is constructed with a different HTTP client and endpoint
+
+**THEN**
+* The adapter's behavior changes without any change to the domain service
+* No provider URL or credential is hard-coded in domain logic
+
+#### RATE-BE-002.2: Adapter translation isolates provider formats
+
+**Parent:** RATE-STORY-002
+**Architecture references:** Chapter 5, section 5.2 (Exchange Rate Provider Adapter); Chapter 8, section 8.4 (adapter responsibilities); QS-4; R-2; `src/wallet/rate_provider.py` (response parsing and rate extraction)
+
+##### RATE-BE-002.2-S1: Provider payload does not cross the port
+
+**GIVEN**
+* The mocked provider returns a JSON payload with the provider's own field names
+
+**WHEN**
+* The adapter is asked for a rate
+
+**THEN**
+* The value delivered to the domain is a plain numeric rate
+* The domain receives no provider field names or payload structure
+
+##### RATE-BE-002.2-S2: Replacing the adapter requires no domain change
+
+**GIVEN**
+* A second provider adapter implementing the same `rate(stock_type, currency)` interface exists
+
+**WHEN**
+* The application is rewired from the first adapter to the second
+
+**THEN**
+* The Valuation Domain Service is not modified (QS-4)
+* Existing valuation tests pass with the new adapter's contract tests
+
+---
+
+### Infrastructure sub-stories
+
+#### RATE-INFRA-002.1: The Dockerfile builds successfully
+
+**Parent:** RATE-STORY-002
+**Architecture references:** Chapter 7, sections 7.2 and 7.3; ADR-001; TC-4; TC-5; TC-6; `Dockerfile`; `.github/workflows/ci.yml`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### RATE-INFRA-002.1-S1: Docker image builds
+
+**GIVEN**
+* The repository contains a `Dockerfile` based on `python:3.12-slim` and a valid `requirements.txt`
+
+**WHEN**
+* A developer runs `docker build -t kata-tests .`
+
+**THEN**
+* The command exits with code 0
+* A Docker image tagged `kata-tests` is produced
+
+#### RATE-INFRA-002.2: The test suite runs inside the Docker container
+
+**Parent:** RATE-STORY-002
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `.github/workflows/ci.yml`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### RATE-INFRA-002.2-S1: Pytest executes in the container
+
+**GIVEN**
+* The `kata-tests` Docker image has been built successfully
+
+**WHEN**
+* A developer runs `docker run --rm kata-tests`
+
+**THEN**
+* The command exits with code 0
+* Pytest runs the tests under `tests/` and reports all tests passed
+
+#### RATE-INFRA-002.3: Dependencies are installed correctly
+
+**Parent:** RATE-STORY-002
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `requirements.txt`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### RATE-INFRA-002.3-S1: Requirements are installed during image build
+
+**GIVEN**
+* `requirements.txt` declares the project test dependencies (including `pytest>=8.0`)
+
+**WHEN**
+* A developer runs `docker build -t kata-tests .`
+
+**THEN**
+* The build step `pip install --no-cache-dir -r requirements.txt` completes with exit code 0
+* The resulting image contains the installed dependencies required to run `pytest`
+
+#### RATE-INFRA-002.4: The project structure supports pytest discovery
+
+**Parent:** RATE-STORY-002
+**Architecture references:** Chapter 7, section 7.3; ADR-001; TC-4; `Dockerfile`; `tests/`. The AWS serverless deployment (Chapter 7, ADR-001) remains the documented target architecture, but it is out of scope for the INFRA stories of this exercise.
+
+##### RATE-INFRA-002.4-S1: Pytest discovers tests from the tests directory
+
+**GIVEN**
+* The source code is copied to `/app/src` and the tests are copied to `/app/tests` in the Docker image
+* The container default command is `pytest tests/ -v --tb=short`
+
+**WHEN**
+* A developer runs `docker run --rm kata-tests`
+
+**THEN**
+* Pytest collects tests from the `tests/` directory without import or discovery errors
+* The command exits with code 0 when all discovered tests pass
