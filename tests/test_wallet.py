@@ -1,11 +1,13 @@
 """Tests for WALLET-STORY-001, backend sub-stories BE-001.1 and BE-001.2."""
 
 import json
+from decimal import Decimal
 
 import pytest
 
 from wallet.api_handler import AddStockApiHandler
 from wallet.domain import InvalidQuantityError, Stock, Wallet
+from wallet.persistence import DynamoDbWalletRepository
 from wallet.use_cases import AddStockToWalletUseCase
 
 
@@ -200,3 +202,42 @@ def test_wallet_be_001_1_s5_non_numeric_quantity_is_rejected_without_calling_use
     assert use_case.calls == []
     # AND the error response contains no stack trace or internal details
     assert "Traceback" not in response["body"]
+
+
+class FakeDynamoDbTable:
+    """Fake DynamoDB table: stores items and returns numbers as Decimal."""
+
+    def __init__(self):
+        self.items = {}
+
+    def put_item(self, **kwargs):
+        stored = dict(kwargs["Item"])
+        for stock in stored.get("stocks", []):
+            stock["quantity"] = Decimal(stock["quantity"])
+        self.items[stored["pk"]] = stored
+
+    def get_item(self, **kwargs):
+        item = self.items.get(kwargs["Key"]["pk"])
+        if item is None:
+            return {}
+        return {"Item": item}
+
+
+def test_wallet_be_001_3_s1_saved_wallet_can_be_loaded_again():
+    # GIVEN a wallet with the stock "bitcoin" and quantity 2 is saved
+    # through the DynamoDB Wallet Repository
+    table = FakeDynamoDbTable()
+    repository = DynamoDbWalletRepository(table)
+    repository.save("wallet-1", Wallet([Stock(2, "bitcoin")]))
+
+    # WHEN the wallet is loaded by its identifier
+    loaded = repository.load("wallet-1")
+
+    # THEN the loaded wallet contains the stock "bitcoin" with quantity 2
+    assert loaded.stocks == [Stock(2, "bitcoin")]
+    # AND the quantity is a plain int, not the Decimal DynamoDB returns
+    assert isinstance(loaded.stocks[0].quantity, int)
+    # AND the item was written under the wallet key
+    assert table.items["WALLET#wallet-1"]["stocks"] == [
+        {"stockType": "bitcoin", "quantity": Decimal(2)}
+    ]
