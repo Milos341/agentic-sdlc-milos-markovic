@@ -15,17 +15,17 @@ class FakeWalletRepository:
     """Fake WalletRepository: keeps wallets in memory and records writes."""
 
     def __init__(self, wallets):
-        self._wallets = wallets
+        self.wallets = wallets
         self.loaded_ids = []
         self.saved = {}
 
     def load(self, wallet_id):
         self.loaded_ids.append(wallet_id)
-        return self._wallets.get(wallet_id)
+        return self.wallets.get(wallet_id)
 
     def save(self, wallet_id, wallet):
         self.saved[wallet_id] = wallet
-        self._wallets[wallet_id] = wallet
+        self.wallets[wallet_id] = wallet
 
 
 def test_wallet_be_001_2_s1_stock_is_added_to_the_wallet():
@@ -279,3 +279,25 @@ def test_wallet_story_001_s1_added_stock_is_stored_and_confirmed():
     assert response["statusCode"] == 201
     body = json.loads(response["body"])
     assert body == {"walletId": "wallet-1", "stockType": "bitcoin", "quantity": 2}
+
+
+def test_wallet_story_001_s2_invalid_quantity_is_rejected_and_wallet_unchanged():
+    # GIVEN I have a wallet holding one "petroleum" stock with quantity 3
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(3, "petroleum")])})
+    handler = _wire_add_stock_endpoint(repository)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": -5}),
+    }
+
+    # WHEN I add a stock with quantity -5
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a clear validation error (HTTP 4xx)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_quantity"
+    assert body["message"]
+    # AND the wallet is unchanged: nothing was saved
+    assert repository.saved == {}
+    assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]
