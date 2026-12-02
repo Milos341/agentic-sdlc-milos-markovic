@@ -29,7 +29,7 @@ The system is very small: 10 stories in total. A literal 20% (2 stories) would l
 
 ## Story inventory and status
 
-Status changes to **Written** only after the user approves the bundle. WALLET-STORY-001 was supplied by the user and is already written in `wallet.md`.
+Status changes to **Written** only after the user approves the bundle. WALLET-STORY-001 was supplied by the user; VALUATION-STORY-001 and RATE-STORY-001 were approved earlier. The seven Supporting bundles below are written but still **Pending** approval.
 
 | ID | Title | Priority | Status |
 |---|---|---|---|
@@ -44,6 +44,6 @@ Status changes to **Written** only after the user approves the bundle. WALLET-ST
 | RATE-STORY-002 | Replace the rate provider | Supporting | Pending |
 | RATE-STORY-003 | Cache exchange rates | Supporting | Pending |
 
-**Pareto Progress: 3/3 core stories written (100%)**
+**Pareto Progress: 3/3 core stories written (100%); 7/7 Supporting bundles drafted, 0 approved (0%)**
 
-Bundles live in one file per domain: `wallet.md` (existing, user-owned), `valuation.md`, `rate.md`.
+Bundles live in one file per domain: `wallet.md` (WALLET-STORY-001, 002, 003, 004), `valuation.md` (VALUATION-STORY-001, 002, 003), `rate.md` (RATE-STORY-001, 002, 003).
