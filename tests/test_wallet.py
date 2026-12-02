@@ -718,3 +718,26 @@ def test_wallet_be_003_2_s2_removing_a_stock_deletes_the_entry():
     # THEN the wallet saved through the repository contains
     # only "petroleum" with quantity 3
     assert repository.saved["wallet-1"].stocks == [Stock(3, "petroleum")]
+
+
+def test_wallet_be_003_2_s3_no_save_happens_for_a_missing_wallet():
+    # GIVEN a fake WalletRepository returns None
+    # for the requested identifier
+    actions = [
+        ("update", lambda use_case: use_case.update("wallet-x", "bitcoin", 3)),
+        ("remove", lambda use_case: use_case.remove("wallet-x", "bitcoin")),
+    ]
+    for action_name, action in actions:
+        repository = FakeWalletRepository({})
+        update_use_case = UpdateStockQuantityUseCase(repository)
+        remove_use_case = RemoveStockUseCase(repository)
+
+        # WHEN the use case updates or removes a stock in that wallet
+        use_case = update_use_case if action_name == "update" else remove_use_case
+        result = action(use_case)
+
+        # THEN a WalletNotFound result is returned
+        assert isinstance(result, WalletNotFound), action_name
+        assert result.wallet_id == "wallet-x"
+        # AND the repository is not asked to save anything
+        assert repository.saved == {}, action_name
