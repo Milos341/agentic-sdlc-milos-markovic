@@ -846,3 +846,34 @@ def test_wallet_be_003_1_s2_unknown_wallet_is_mapped_to_not_found():
         }
         # AND no wallet is created and the response contains no stack trace
         assert "Traceback" not in response["body"]
+
+
+def _wire_stock_endpoint(repository):
+    """Wire the real update/remove handler and use cases with a fake repository."""
+    return StockApiHandler(
+        UpdateStockQuantityUseCase(repository), RemoveStockUseCase(repository)
+    )
+
+
+def test_wallet_story_003_s1_change_the_quantity_of_a_stock():
+    # GIVEN I have a wallet containing "bitcoin" with quantity 5
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(5, "bitcoin")])})
+    handler = _wire_stock_endpoint(repository)
+    event = {
+        "httpMethod": "PUT",
+        "pathParameters": {"walletId": "wallet-1", "stockType": "bitcoin"},
+        "body": json.dumps({"quantity": 3}),
+    }
+
+    # WHEN I change the "bitcoin" quantity to 3
+    response = handler.handle(event)
+
+    # THEN the wallet contains a single "bitcoin" stock with quantity 3
+    assert repository.saved["wallet-1"].stocks == [Stock(3, "bitcoin")]
+    # AND the response confirms the updated stock
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == {
+        "walletId": "wallet-1",
+        "stockType": "bitcoin",
+        "quantity": 3,
+    }
