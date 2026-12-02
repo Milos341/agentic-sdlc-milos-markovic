@@ -29,14 +29,14 @@ The system is very small: 10 stories in total. A literal 20% (2 stories) would l
 
 ## Story inventory and status
 
-Status changes to **Written** only after the user approves the bundle. WALLET-STORY-001 was supplied by the user; VALUATION-STORY-001 and RATE-STORY-001 were approved earlier. The seven Supporting bundles below are written but still **Pending** approval.
+Status changes to **Written** only after the user approves the bundle. WALLET-STORY-001 was supplied by the user; VALUATION-STORY-001 and RATE-STORY-001 were approved earlier. VALUATION-STORY-002, WALLET-STORY-002 and WALLET-STORY-004 were approved for implementation under issue #12; the remaining Supporting bundles are still **Pending** approval.
 
 | ID | Title | Priority | Status |
 |---|---|---|---|
 | WALLET-STORY-001 | Add a stock to the wallet | Core (Pareto 20%) | Written |
 | VALUATION-STORY-001 | See the total wallet value in a chosen currency | Core (Pareto 20%) | Written |
 | RATE-STORY-001 | Value uses exchange rates from the external provider | Core (Pareto 20%) | Written |
-| VALUATION-STORY-002 | Clear error instead of a partial value | Supporting | Pending |
+| VALUATION-STORY-002 | Clear error instead of a partial value | Supporting | Written |
 | WALLET-STORY-002 | View wallet | Supporting | Pending |
 | WALLET-STORY-003 | Change or remove a stock | Supporting | Pending |
 | WALLET-STORY-004 | Invalid input rejected | Supporting | Pending |
@@ -44,6 +44,6 @@ Status changes to **Written** only after the user approves the bundle. WALLET-ST
 | RATE-STORY-002 | Replace the rate provider | Supporting | Pending |
 | RATE-STORY-003 | Cache exchange rates | Supporting | Pending |
 
-**Pareto Progress: 3/3 core stories written (100%); 7/7 Supporting bundles drafted, 0 approved (0%)**
+**Pareto Progress: 3/3 core stories written (100%); 3/7 Supporting bundles approved and implemented, 4 drafted (43%)**
 
 Bundles live in one file per domain: `wallet.md` (WALLET-STORY-001, 002, 003, 004), `valuation.md` (VALUATION-STORY-001, 002, 003), `rate.md` (RATE-STORY-001, 002, 003).
