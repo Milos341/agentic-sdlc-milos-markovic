@@ -446,3 +446,20 @@ def test_wallet_story_002_s1_wallet_contents_are_returned():
             {"stockType": "petroleum", "quantity": 3},
         ],
     }
+
+
+def test_wallet_story_002_s2_unknown_wallet_is_reported_as_not_found():
+    # GIVEN no wallet exists for the requested identifier
+    repository = FakeWalletRepository({})
+    handler = _wire_get_wallet_endpoint(repository)
+    event = {"pathParameters": {"walletId": "wallet-unknown"}}
+
+    # WHEN I request to view that wallet
+    response = handler.handle(event)
+
+    # THEN the response is a not-found error (HTTP 404)
+    assert response["statusCode"] == 404
+    body = json.loads(response["body"])
+    assert body == {"error": "wallet_not_found", "message": "Wallet not found"}
+    # AND no stock list is returned
+    assert "stocks" not in body
