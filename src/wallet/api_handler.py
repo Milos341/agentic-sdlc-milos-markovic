@@ -91,6 +91,8 @@ class GetWalletApiHandler:
     def handle(self, event):
         wallet_id = event["pathParameters"]["walletId"]
         result = self._get_wallet_use_case.get(wallet_id)
+        if isinstance(result, WalletNotFound):
+            return _error(404, "wallet_not_found", "Wallet not found")
         return _response(
             200,
             {

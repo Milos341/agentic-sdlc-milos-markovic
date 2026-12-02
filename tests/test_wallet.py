@@ -400,3 +400,21 @@ def test_wallet_be_002_1_s1_handler_calls_use_case_and_lists_stocks():
             {"stockType": "petroleum", "quantity": 3},
         ],
     }
+
+
+def test_wallet_be_002_1_s2_unknown_wallet_is_mapped_to_not_found():
+    # GIVEN the "get wallet" use case returns a WalletNotFound result
+    use_case = FakeGetWalletUseCase(WalletNotFound("wallet-unknown"))
+    handler = GetWalletApiHandler(use_case)
+    event = {"pathParameters": {"walletId": "wallet-unknown"}}
+
+    # WHEN the handler maps the use case result to HTTP
+    response = handler.handle(event)
+
+    # THEN the client receives an HTTP 404 with the error code wallet_not_found
+    assert response["statusCode"] == 404
+    body = json.loads(response["body"])
+    assert body == {"error": "wallet_not_found", "message": "Wallet not found"}
+    # AND the response contains no stock list and no stack trace
+    assert "stocks" not in body
+    assert "Traceback" not in response["body"]
