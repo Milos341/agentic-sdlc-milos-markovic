@@ -1,8 +1,11 @@
-"""Tests for VALUATION-STORY-001, backend sub-stories BE-001.2 and BE-001.3."""
+"""Tests for VALUATION-STORY-001, backend sub-stories BE-001.1 to BE-001.3."""
 
+import json
+
+from wallet.api_handler import WalletApiHandler
 from wallet.domain import Stock, Wallet
 from wallet.use_cases import CalculateWalletValueUseCase, WalletNotFound
-from wallet.valuation import ValuationService
+from wallet.valuation import ValuationResult, ValuationService
 
 
 class FakeRateProvider:
@@ -109,3 +112,40 @@ def test_valuation_be_001_2_s2_target_currency_is_passed_through_unchanged():
     # AND the result contains the total 186 and the currency EUR
     assert result.total == 186
     assert result.currency == "EUR"
+
+
+class FakeCalculateWalletValueUseCase:
+    """Fake use case: records calls and returns a fixed result."""
+
+    def __init__(self, result):
+        self._result = result
+        self.calls = []
+
+    def calculate(self, wallet_id, currency):
+        self.calls.append((wallet_id, currency))
+        return self._result
+
+
+def test_valuation_be_001_1_s1_handler_calls_use_case_and_returns_total_and_currency():
+    # GIVEN the Wallet API Handler receives a valuation request
+    # with wallet identifier "wallet-1" and target currency "USD"
+    use_case = FakeCalculateWalletValueUseCase(
+        ValuationResult(total=206, currency="USD")
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the "calculate wallet value" use case is called
+    # with the wallet identifier and target currency "USD"
+    assert use_case.calls == [("wallet-1", "USD")]
+    # AND the handler returns a success response
+    # containing the total value and the currency "USD"
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body == {"total": 206, "currency": "USD"}
