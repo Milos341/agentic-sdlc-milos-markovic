@@ -93,6 +93,19 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The use case is not called
 * The error response contains no stack trace or internal details
 
+##### WALLET-BE-001.1-S3: Missing stock type is rejected
+
+**GIVEN**
+* The Wallet API Handler receives a request without a stock type
+
+**WHEN**
+* The handler processes the request
+
+**THEN**
+* The handler returns a 400 error with the code `missing_stock_type`
+* The use case is not called
+* The error response contains no stack trace or internal details
+
 #### WALLET-BE-001.2: Add-stock use case and domain rules
 
 **Parent:** WALLET-STORY-001

@@ -131,3 +131,26 @@ def test_wallet_be_001_1_s2_invalid_quantity_is_rejected_without_calling_use_cas
     assert use_case.calls == []
     # AND the error response contains no stack trace or internal details
     assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_001_1_s3_missing_stock_type_is_rejected_without_calling_use_case():
+    # GIVEN the Wallet API Handler receives a request without a stock type
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"quantity": 2}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the handler returns a 400 error with the code missing_stock_type
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "missing_stock_type"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
