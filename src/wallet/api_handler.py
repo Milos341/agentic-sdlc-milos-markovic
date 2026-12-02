@@ -11,10 +11,23 @@ class WalletApiHandler:
 
     def handle(self, event):
         wallet_id = event["pathParameters"]["walletId"]
-        currency = event["queryStringParameters"]["currency"]
+        query_parameters = event.get("queryStringParameters") or {}
+        currency = query_parameters.get("currency")
+        if currency is None:
+            return self._response(
+                400,
+                {
+                    "error": "missing_currency",
+                    "message": "Target currency is required",
+                },
+            )
         result = self._calculate_wallet_value_use_case.calculate(wallet_id, currency)
+        return self._response(200, {"total": result.total, "currency": result.currency})
+
+    @staticmethod
+    def _response(status_code, payload):
         return {
-            "statusCode": 200,
+            "statusCode": status_code,
             "headers": {"Content-Type": "application/json"},
-            "body": json.dumps({"total": result.total, "currency": result.currency}),
+            "body": json.dumps(payload),
         }

@@ -149,3 +149,31 @@ def test_valuation_be_001_1_s1_handler_calls_use_case_and_returns_total_and_curr
     assert response["statusCode"] == 200
     body = json.loads(response["body"])
     assert body == {"total": 206, "currency": "USD"}
+
+
+def test_valuation_be_001_1_s2_missing_currency_is_rejected_without_calling_use_case():
+    # GIVEN the Wallet API Handler receives a valuation request
+    # without a target currency
+    use_case = FakeCalculateWalletValueUseCase(
+        ValuationResult(total=206, currency="USD")
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": None,
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the handler returns a 4xx validation error with a descriptive message
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body == {
+        "error": "missing_currency",
+        "message": "Target currency is required",
+    }
+    # AND the "calculate wallet value" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
