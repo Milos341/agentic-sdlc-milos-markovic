@@ -877,3 +877,28 @@ def test_wallet_story_003_s1_change_the_quantity_of_a_stock():
         "stockType": "bitcoin",
         "quantity": 3,
     }
+
+
+def test_wallet_story_003_s2_remove_a_stock():
+    # GIVEN I have a wallet containing 2 "bitcoin" and 3 "petroleum"
+    repository = FakeWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])}
+    )
+    handler = _wire_stock_endpoint(repository)
+    event = {
+        "httpMethod": "DELETE",
+        "pathParameters": {"walletId": "wallet-1", "stockType": "bitcoin"},
+    }
+
+    # WHEN I remove the "bitcoin" stock
+    response = handler.handle(event)
+
+    # THEN the wallet contains only "petroleum" with quantity 3
+    assert repository.saved["wallet-1"].stocks == [Stock(3, "petroleum")]
+    # AND the response confirms the removal
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == {
+        "walletId": "wallet-1",
+        "stockType": "bitcoin",
+        "removed": True,
+    }
