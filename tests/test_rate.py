@@ -1,5 +1,13 @@
 """Tests for RATE-STORY-001: rates through the RateProvider port and adapter."""
 
+import ast
+from pathlib import Path
+
+import pytest
+
+from wallet.domain import Stock, Wallet
+from wallet.valuation import ValuationService
+
 
 class FakeRateProvider:
     """In-memory fake RateProvider: returns fixed rates, records lookups."""
@@ -13,13 +21,46 @@ class FakeRateProvider:
         return self._rates[(stock_type, currency)]
 
 
+class RateLookupError(Exception):
+    """Test-local failure raised by the fake provider."""
+
+
+class RaisingRateProvider:
+    """Fake RateProvider that fails a rate lookup."""
+
+    def rate(self, stock_type, currency):
+        raise RateLookupError("rate unavailable")
+
+
+FORBIDDEN_DOMAIN_IMPORTS = {
+    "boto3",
+    "botocore",
+    "requests",
+    "urllib3",
+    "httpx",
+    "urllib",
+    "http",
+    "socket",
+}
+
+
+def _imported_module_roots(source_path):
+    """Return the top-level module names imported by a Python source file."""
+
+    tree = ast.parse(source_path.read_text())
+    roots = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            roots.add(node.module.split(".")[0])
+    return roots
+
+
 def test_rate_be_001_1_s1_a_rate_is_requested_through_the_domain_port():
     # GIVEN the Valuation Domain Service is configured with a fake RateProvider
     # that returns 100 for bitcoin to USD
     # AND a wallet holds 2 stocks of type "bitcoin"
-    from wallet.domain import Stock, Wallet
-    from wallet.valuation import ValuationService
-
     rates = FakeRateProvider({("bitcoin", "USD"): 100})
     service = ValuationService(rates)
     wallet = Wallet([Stock(2, "bitcoin")])
@@ -32,3 +73,31 @@ def test_rate_be_001_1_s1_a_rate_is_requested_through_the_domain_port():
     # AND the returned total is 200 USD using that rate
     assert result.total == 200
     assert result.currency == "USD"
+
+
+def test_rate_be_001_1_s2_domain_tests_need_no_provider_technology():
+    # GIVEN the Valuation Domain Service is configured with an in-memory
+    # fake RateProvider and no AWS services and no external HTTP provider
+    # are available
+    wallet = Wallet([Stock(2, "bitcoin")])
+    service = ValuationService(FakeRateProvider({("bitcoin", "USD"): 100}))
+    failing_service = ValuationService(RaisingRateProvider())
+    wallet_source = Path(__file__).parent.parent / "src" / "wallet"
+
+    # WHEN the valuation unit tests are run
+    result = service.value(wallet, "USD")
+    partial_result = None
+    with pytest.raises(RateLookupError) as exc_info:
+        partial_result = failing_service.value(wallet, "USD")
+
+    # THEN the domain code executes through the RateProvider port alone,
+    # with no provider-specific HTTP payload types
+    assert result.total == 200
+    assert result.currency == "USD"
+    assert exc_info.value.args == ("rate unavailable",)
+    assert partial_result is None
+    imported_roots = set().union(
+        _imported_module_roots(wallet_source / "valuation.py"),
+        _imported_module_roots(wallet_source / "domain.py"),
+    )
+    assert imported_roots.isdisjoint(FORBIDDEN_DOMAIN_IMPORTS)
