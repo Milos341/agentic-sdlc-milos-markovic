@@ -402,3 +402,40 @@ def test_valuation_be_002_2_s1_a_failing_rate_aborts_the_whole_valuation():
     # AND no ValuationResult is created or returned
     assert result is None
     assert not isinstance(result, ValuationResult)
+
+
+class SaveRecordingWalletRepository:
+    """Fake WalletRepository: records every save, keeps wallets in memory."""
+
+    def __init__(self, wallets):
+        self.wallets = wallets
+        self.saved = {}
+
+    def load(self, wallet_id):
+        return self.wallets.get(wallet_id)
+
+    def save(self, wallet_id, wallet):
+        self.saved[wallet_id] = wallet
+        self.wallets[wallet_id] = wallet
+
+
+def test_valuation_be_002_2_s2_the_wallet_is_not_modified_by_a_failed_valuation():
+    # GIVEN a fake WalletRepository holds a wallet
+    # with 2 "bitcoin" and 3 "petroleum"
+    original_stocks = [Stock(2, "bitcoin"), Stock(3, "petroleum")]
+    repository = SaveRecordingWalletRepository({"wallet-1": Wallet(original_stocks)})
+    # AND a fake RateProvider raises RateProviderError
+    error = RateProviderError("provider down")
+    rates = RaisingRateProvider(error)
+    use_case = CalculateWalletValueUseCase(repository, ValuationService(rates))
+
+    # WHEN the "calculate wallet value" use case runs
+    with pytest.raises(RateProviderError) as exc_info:
+        use_case.calculate("wallet-1", "USD")
+
+    # THEN the error propagates out of the use case
+    assert exc_info.value is error
+    # AND the repository is not asked to save anything
+    assert repository.saved == {}
+    # AND the wallet in the repository is unchanged
+    assert repository.wallets["wallet-1"].stocks == original_stocks
