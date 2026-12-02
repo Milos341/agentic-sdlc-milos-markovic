@@ -2,10 +2,24 @@
 
 from dataclasses import dataclass
 
+from wallet.domain import Stock, Wallet
+
 
 @dataclass(frozen=True)
 class WalletNotFound:
     wallet_id: str
+
+
+class AddStockToWalletUseCase:
+    def __init__(self, wallet_repository):
+        self._wallet_repository = wallet_repository
+
+    def add_stock(self, wallet_id, stock_type, quantity):
+        wallet = self._wallet_repository.load(wallet_id)
+        if wallet is None:
+            wallet = Wallet([])
+        wallet.add_stock(Stock(quantity, stock_type))
+        self._wallet_repository.save(wallet_id, wallet)
 
 
 class CalculateWalletValueUseCase:

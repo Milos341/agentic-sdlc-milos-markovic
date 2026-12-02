@@ -12,3 +12,12 @@ class Stock:
 class Wallet:
     def __init__(self, stocks):
         self.stocks = list(stocks)
+
+    def add_stock(self, stock):
+        for index, existing in enumerate(self.stocks):
+            if existing.stock_type == stock.stock_type:
+                self.stocks[index] = Stock(
+                    existing.quantity + stock.quantity, existing.stock_type
+                )
+                return
+        self.stocks.append(stock)

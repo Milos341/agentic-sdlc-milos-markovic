@@ -1,0 +1,34 @@
+"""Tests for WALLET-STORY-001, backend sub-story BE-001.2."""
+
+from wallet.domain import Stock, Wallet
+from wallet.use_cases import AddStockToWalletUseCase
+
+
+class FakeWalletRepository:
+    """Fake WalletRepository: keeps wallets in memory and records writes."""
+
+    def __init__(self, wallets):
+        self._wallets = wallets
+        self.loaded_ids = []
+        self.saved = {}
+
+    def load(self, wallet_id):
+        self.loaded_ids.append(wallet_id)
+        return self._wallets.get(wallet_id)
+
+    def save(self, wallet_id, wallet):
+        self.saved[wallet_id] = wallet
+        self._wallets[wallet_id] = wallet
+
+
+def test_wallet_be_001_2_s1_stock_is_added_to_the_wallet():
+    # GIVEN a fake WalletRepository holds an empty wallet
+    repository = FakeWalletRepository({"wallet-1": Wallet([])})
+    use_case = AddStockToWalletUseCase(repository)
+
+    # WHEN the use case adds a stock "bitcoin" with quantity 2
+    use_case.add_stock("wallet-1", "bitcoin", 2)
+
+    # THEN the wallet saved through the repository contains
+    # the stock "bitcoin" with quantity 2
+    assert repository.saved["wallet-1"].stocks == [Stock(2, "bitcoin")]
