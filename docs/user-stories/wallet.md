@@ -50,7 +50,7 @@
 * The request is rejected with a clear validation error (HTTP 4xx)
 * The wallet is unchanged
 
-> **Open question:** What happens when a stock of an already present type is added (replace or increase the quantity)? The architecture does not decide this. It is a later decision (see TD-3, API contract).
+> **Decision:** When a stock of an already present type is added, the quantities are summed. The architecture did not decide this; it is recorded and covered by WALLET-BE-001.2-S4.
 
 ---
 
@@ -93,6 +93,45 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The use case is not called
 * The error response contains no stack trace or internal details
 
+##### WALLET-BE-001.1-S3: Missing stock type is rejected
+
+**GIVEN**
+* The Wallet API Handler receives a request without a stock type
+
+**WHEN**
+* The handler processes the request
+
+**THEN**
+* The handler returns a 400 error with the code `missing_stock_type`
+* The use case is not called
+* The error response contains no stack trace or internal details
+
+##### WALLET-BE-001.1-S4: Invalid JSON body is rejected
+
+**GIVEN**
+* The Wallet API Handler receives a request whose body is not valid JSON
+
+**WHEN**
+* The handler processes the request
+
+**THEN**
+* The handler returns a 400 error with the code `invalid_body`
+* The "add stock" use case is not called
+* The error response contains no stack trace or internal details
+
+##### WALLET-BE-001.1-S5: Non-numeric quantity is rejected
+
+**GIVEN**
+* The Wallet API Handler receives a request with a non-numeric quantity
+
+**WHEN**
+* The handler processes the request
+
+**THEN**
+* The handler returns a 400 error with the code `invalid_quantity`
+* The "add stock" use case is not called
+* The error response contains no stack trace or internal details
+
 #### WALLET-BE-001.2: Add-stock use case and domain rules
 
 **Parent:** WALLET-STORY-001
@@ -121,6 +160,28 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * An invalid-quantity error is raised
 * Nothing is saved through the repository
 
+##### WALLET-BE-001.2-S3: Adding to a non-existent wallet creates it first
+
+**GIVEN**
+* A fake WalletRepository holds no wallet with identifier "wallet-1"
+
+**WHEN**
+* The use case adds a stock "bitcoin" with quantity 2 for that identifier
+
+**THEN**
+* A wallet is saved for that identifier containing the stock "bitcoin" with quantity 2
+
+##### WALLET-BE-001.2-S4: Adding an already present stock type sums the quantities
+
+**GIVEN**
+* A fake WalletRepository holds a wallet with the stock "bitcoin" and quantity 2
+
+**WHEN**
+* The use case adds a stock "bitcoin" with quantity 3
+
+**THEN**
+* The wallet saved through the repository contains a single "bitcoin" stock with quantity 5
+
 #### WALLET-BE-001.3: DynamoDB wallet persistence
 
 **Parent:** WALLET-STORY-001
@@ -136,6 +197,17 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 
 **THEN**
 * The loaded wallet contains the stock "bitcoin" with quantity 2
+
+##### WALLET-BE-001.3-S2: Loading an unknown wallet id returns None
+
+**GIVEN**
+* No wallet was ever saved for identifier "wallet-unknown"
+
+**WHEN**
+* The DynamoDB Wallet Repository loads that identifier
+
+**THEN**
+* None is returned, the contract the use cases rely on to treat the wallet as missing
 
 ---
 

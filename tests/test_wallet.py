@@ -1,0 +1,325 @@
+"""Tests for WALLET-STORY-001, backend sub-stories BE-001.1 and BE-001.2."""
+
+import json
+from decimal import Decimal
+
+import pytest
+
+from wallet.api_handler import AddStockApiHandler
+from wallet.domain import InvalidQuantityError, Stock, Wallet
+from wallet.persistence import DynamoDbWalletRepository
+from wallet.use_cases import AddStockToWalletUseCase
+
+
+class FakeWalletRepository:
+    """Fake WalletRepository: keeps wallets in memory and records writes."""
+
+    def __init__(self, wallets):
+        self.wallets = wallets
+        self.loaded_ids = []
+        self.saved = {}
+
+    def load(self, wallet_id):
+        self.loaded_ids.append(wallet_id)
+        return self.wallets.get(wallet_id)
+
+    def save(self, wallet_id, wallet):
+        self.saved[wallet_id] = wallet
+        self.wallets[wallet_id] = wallet
+
+
+def test_wallet_be_001_2_s1_stock_is_added_to_the_wallet():
+    # GIVEN a fake WalletRepository holds an empty wallet
+    repository = FakeWalletRepository({"wallet-1": Wallet([])})
+    use_case = AddStockToWalletUseCase(repository)
+
+    # WHEN the use case adds a stock "bitcoin" with quantity 2
+    use_case.add_stock("wallet-1", "bitcoin", 2)
+
+    # THEN the wallet saved through the repository contains
+    # the stock "bitcoin" with quantity 2
+    assert repository.saved["wallet-1"].stocks == [Stock(2, "bitcoin")]
+
+
+def test_wallet_be_001_2_s2_domain_rejects_an_invalid_quantity():
+    # GIVEN a fake WalletRepository holds an empty wallet
+    repository = FakeWalletRepository({"wallet-1": Wallet([])})
+    use_case = AddStockToWalletUseCase(repository)
+
+    # WHEN the use case adds a stock with quantity -5
+    with pytest.raises(InvalidQuantityError):
+        use_case.add_stock("wallet-1", "bitcoin", -5)
+
+    # THEN an invalid-quantity error is raised
+    # AND nothing is saved through the repository
+    assert repository.saved == {}
+
+
+def test_wallet_be_001_2_s3_adding_to_a_missing_wallet_creates_it():
+    # GIVEN a fake WalletRepository holds no wallet with identifier "wallet-1"
+    repository = FakeWalletRepository({})
+    use_case = AddStockToWalletUseCase(repository)
+
+    # WHEN the use case adds a stock "bitcoin" with quantity 2 for that identifier
+    use_case.add_stock("wallet-1", "bitcoin", 2)
+
+    # THEN a wallet is saved for that identifier
+    # containing the stock "bitcoin" with quantity 2
+    assert repository.saved["wallet-1"].stocks == [Stock(2, "bitcoin")]
+
+
+def test_wallet_be_001_2_s4_adding_an_existing_stock_type_sums_quantities():
+    # GIVEN a fake WalletRepository holds a wallet with "bitcoin" and quantity 2
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(2, "bitcoin")])})
+    use_case = AddStockToWalletUseCase(repository)
+
+    # WHEN the use case adds a stock "bitcoin" with quantity 3
+    use_case.add_stock("wallet-1", "bitcoin", 3)
+
+    # THEN the wallet saved through the repository contains
+    # a single "bitcoin" stock with quantity 5
+    assert repository.saved["wallet-1"].stocks == [Stock(5, "bitcoin")]
+
+
+class FakeAddStockUseCase:
+    """Fake use case: records the values it receives."""
+
+    def __init__(self):
+        self.calls = []
+
+    def add_stock(self, wallet_id, stock_type, quantity):
+        self.calls.append((wallet_id, stock_type, quantity))
+
+
+def test_wallet_be_001_1_s1_handler_calls_use_case_and_returns_created_stock():
+    # GIVEN the Wallet API Handler receives a request with stock type "bitcoin"
+    # and quantity 2 for wallet "wallet-1"
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": 2}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the "add stock" use case is called with the parsed values
+    assert use_case.calls == [("wallet-1", "bitcoin", 2)]
+    # AND the handler returns a success response containing the stored stock
+    assert response["statusCode"] == 201
+    body = json.loads(response["body"])
+    assert body == {"walletId": "wallet-1", "stockType": "bitcoin", "quantity": 2}
+
+
+def test_wallet_be_001_1_s2_invalid_quantity_is_rejected_without_calling_use_case():
+    # GIVEN the Wallet API Handler receives a request with quantity -5
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": -5}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the handler returns a 4xx validation error with a descriptive message
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_quantity"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_001_1_s3_missing_stock_type_is_rejected_without_calling_use_case():
+    # GIVEN the Wallet API Handler receives a request without a stock type
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"quantity": 2}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the handler returns a 400 error with the code missing_stock_type
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "missing_stock_type"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_001_1_s4_invalid_json_body_is_rejected_without_calling_use_case():
+    # GIVEN the Wallet API Handler receives a request whose body is not valid JSON
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": '{"stockType": "bitcoin", "quantity": ',
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the handler returns a 400 error with the code invalid_body
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_body"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_001_1_s5_non_numeric_quantity_is_rejected_without_calling_use_case():
+    # GIVEN the Wallet API Handler receives a request with a non-numeric quantity
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": "two"}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the handler returns a 400 error with the code invalid_quantity
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_quantity"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
+
+
+class FakeDynamoDbTable:
+    """Fake DynamoDB table: stores items and returns numbers as Decimal."""
+
+    def __init__(self):
+        self.items = {}
+
+    def put_item(self, **kwargs):
+        stored = dict(kwargs["Item"])
+        for stock in stored.get("stocks", []):
+            stock["quantity"] = Decimal(stock["quantity"])
+        self.items[stored["pk"]] = stored
+
+    def get_item(self, **kwargs):
+        item = self.items.get(kwargs["Key"]["pk"])
+        if item is None:
+            return {}
+        return {"Item": item}
+
+
+def test_wallet_be_001_3_s1_saved_wallet_can_be_loaded_again():
+    # GIVEN a wallet with the stock "bitcoin" and quantity 2 is saved
+    # through the DynamoDB Wallet Repository
+    table = FakeDynamoDbTable()
+    repository = DynamoDbWalletRepository(table)
+    repository.save("wallet-1", Wallet([Stock(2, "bitcoin")]))
+
+    # WHEN the wallet is loaded by its identifier
+    loaded = repository.load("wallet-1")
+
+    # THEN the loaded wallet contains the stock "bitcoin" with quantity 2
+    assert loaded.stocks == [Stock(2, "bitcoin")]
+    # AND the quantity is a plain int, not the Decimal DynamoDB returns
+    assert isinstance(loaded.stocks[0].quantity, int)
+    # AND the item was written under the wallet key
+    assert table.items["WALLET#wallet-1"]["stocks"] == [
+        {"stockType": "bitcoin", "quantity": Decimal(2)}
+    ]
+
+
+def test_wallet_be_001_3_s2_loading_an_unknown_wallet_id_returns_none():
+    # GIVEN no wallet was ever saved for identifier "wallet-unknown"
+    table = FakeDynamoDbTable()
+    repository = DynamoDbWalletRepository(table)
+
+    # WHEN the DynamoDB Wallet Repository loads that identifier
+    loaded = repository.load("wallet-unknown")
+
+    # THEN None is returned, the contract the use cases rely on
+    assert loaded is None
+
+
+def _wire_add_stock_endpoint(repository):
+    """Wire the real handler and use case with only a fake repository."""
+    use_case = AddStockToWalletUseCase(repository)
+    return AddStockApiHandler(use_case)
+
+
+def test_wallet_story_001_s1_added_stock_is_stored_and_confirmed():
+    # GIVEN I have a wallet that does not contain any bitcoin
+    repository = FakeWalletRepository({"wallet-1": Wallet([])})
+    handler = _wire_add_stock_endpoint(repository)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": 2}),
+    }
+
+    # WHEN I add a stock of type "bitcoin" with quantity 2
+    response = handler.handle(event)
+
+    # THEN the wallet contains a stock of type "bitcoin" with quantity 2
+    assert repository.saved["wallet-1"].stocks == [Stock(2, "bitcoin")]
+    # AND the response confirms the stored stock
+    assert response["statusCode"] == 201
+    body = json.loads(response["body"])
+    assert body == {"walletId": "wallet-1", "stockType": "bitcoin", "quantity": 2}
+
+
+def test_wallet_story_001_s2_invalid_quantity_is_rejected_and_wallet_unchanged():
+    # GIVEN I have a wallet holding one "petroleum" stock with quantity 3
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(3, "petroleum")])})
+    handler = _wire_add_stock_endpoint(repository)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": -5}),
+    }
+
+    # WHEN I add a stock with quantity -5
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a clear validation error (HTTP 4xx)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_quantity"
+    assert body["message"]
+    # AND the wallet is unchanged: nothing was saved
+    assert repository.saved == {}
+    assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]
+
+
+def test_wallet_story_001_s3_missing_stock_type_is_rejected_and_wallet_unchanged():
+    # GIVEN I have a wallet holding one "petroleum" stock with quantity 3
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(3, "petroleum")])})
+    handler = _wire_add_stock_endpoint(repository)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"quantity": 2}),
+    }
+
+    # WHEN I add a stock without a stock type
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a clear validation error (HTTP 4xx)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "missing_stock_type"
+    assert body["message"]
+    # AND the wallet is unchanged: nothing was saved
+    assert repository.saved == {}
+    assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]

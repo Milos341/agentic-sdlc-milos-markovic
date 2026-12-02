@@ -1,8 +1,21 @@
-"""HTTP API handler (driving adapter) for the Wallet Valuation context."""
+"""HTTP API handlers (driving adapters) for the Wallet Valuation context."""
 
 import json
 
+from wallet.domain import InvalidQuantityError
 from wallet.use_cases import WalletNotFound
+
+
+def _response(status_code, payload):
+    return {
+        "statusCode": status_code,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps(payload),
+    }
+
+
+def _error(status_code, error, message):
+    return _response(status_code, {"error": error, "message": message})
 
 
 class WalletApiHandler:
@@ -16,19 +29,43 @@ class WalletApiHandler:
         query_parameters = event.get("queryStringParameters") or {}
         currency = query_parameters.get("currency")
         if currency is None:
-            return self._error(400, "missing_currency", "Target currency is required")
+            return _error(400, "missing_currency", "Target currency is required")
         result = self._calculate_wallet_value_use_case.calculate(wallet_id, currency)
         if isinstance(result, WalletNotFound):
-            return self._error(404, "wallet_not_found", "Wallet not found")
-        return self._response(200, {"total": result.total, "currency": result.currency})
+            return _error(404, "wallet_not_found", "Wallet not found")
+        return _response(200, {"total": result.total, "currency": result.currency})
 
-    def _error(self, status_code, error, message):
-        return self._response(status_code, {"error": error, "message": message})
+
+class AddStockApiHandler:
+    """Entry adapter for adding a stock: parses the request, calls the use case."""
+
+    def __init__(self, add_stock_use_case):
+        self._add_stock_use_case = add_stock_use_case
+
+    def handle(self, event):
+        wallet_id = event["pathParameters"]["walletId"]
+        body = self._parse_body(event)
+        if body is None:
+            return _error(400, "invalid_body", "Request body must be valid JSON")
+        stock_type = body.get("stockType")
+        if not stock_type:
+            return _error(400, "missing_stock_type", "Stock type is required")
+        quantity = body.get("quantity")
+        if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0:
+            return _error(400, "invalid_quantity", "Quantity must be a positive number")
+        try:
+            self._add_stock_use_case.add_stock(wallet_id, stock_type, quantity)
+        except InvalidQuantityError as error:
+            return _error(400, "invalid_quantity", str(error))
+        return _response(
+            201,
+            {"walletId": wallet_id, "stockType": stock_type, "quantity": quantity},
+        )
 
     @staticmethod
-    def _response(status_code, payload):
-        return {
-            "statusCode": status_code,
-            "headers": {"Content-Type": "application/json"},
-            "body": json.dumps(payload),
-        }
+    def _parse_body(event):
+        try:
+            body = json.loads(event["body"])
+        except (KeyError, TypeError, json.JSONDecodeError):
+            return None
+        return body if isinstance(body, dict) else None
