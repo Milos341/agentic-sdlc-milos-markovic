@@ -502,3 +502,24 @@ def test_wallet_story_004_s1_invalid_quantity_is_rejected():
     # AND the wallet is unchanged and no valuation side effects occur
     assert repository.saved == {}
     assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]
+
+
+def test_wallet_story_004_s2_malformed_request_body_is_rejected():
+    # GIVEN I have a wallet
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": '{"stockType": "bitcoin", "quantity": ',
+    }
+
+    # WHEN I send a request whose body is not valid JSON
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a 400 error (code invalid_body)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_body"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
