@@ -625,3 +625,24 @@ def test_valuation_be_003_1_s2_response_without_a_usable_rate_raises_error():
     assert http_get.urls == [
         "https://rates.example.com/rates?from=gold&to=USD",
     ]
+
+
+def test_valuation_be_003_2_s1_an_unconvertible_stock_type_aborts_the_valuation():
+    # GIVEN a wallet holds 2 "bitcoin" and 1 "gold"
+    wallet = Wallet([Stock(2, "bitcoin"), Stock(1, "gold")])
+    # AND a fake RateProvider returns a bitcoin-to-USD rate and raises
+    # RateProviderError for gold
+    error = RateProviderError("no gold rate")
+    rates = PartialFailureRateProvider({("bitcoin", "USD"): 100}, error)
+    service = ValuationService(rates)
+
+    # WHEN the Valuation Domain Service computes the wallet value in USD
+    result = None
+    with pytest.raises(RateProviderError) as exc_info:
+        result = service.value(wallet, "USD")
+
+    # THEN RateProviderError propagates to the caller
+    assert exc_info.value is error
+    # AND no partial total (bitcoin only) is produced or returned
+    assert result is None
+    assert not isinstance(result, ValuationResult)
