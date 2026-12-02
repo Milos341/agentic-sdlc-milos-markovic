@@ -458,3 +458,56 @@ def test_rate_be_002_2_s2_replacing_the_adapter_requires_no_domain_change():
     ).read_text()
     for marker in ("http", "url", "FakeRateProvider", "SecondProviderAdapter"):
         assert marker not in domain_source
+
+
+class NewExternalProviderAdapter:
+    """The replacement provider, wired through the same port."""
+
+    def __init__(self, rates):
+        self._rates = rates
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        return self._rates[(stock_type, currency)]
+
+
+def test_rate_story_002_s1_a_new_provider_is_wired_through_the_same_port():
+    # GIVEN the valuation logic runs against a provider adapter that
+    # implements rate(stock_type, currency)
+    # AND a new external rate provider must be used instead
+    from wallet.use_cases import CalculateWalletValueUseCase
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    wallet = Wallet([Stock(2, "bitcoin")])
+    repository = Repository(wallet)
+
+    old_adapter = FakeRateProvider({("bitcoin", "USD"): 100})
+    old_use_case = CalculateWalletValueUseCase(
+        repository, ValuationService(old_adapter)
+    )
+    new_adapter = NewExternalProviderAdapter({("bitcoin", "USD"): 150})
+
+    # WHEN the new provider's adapter is implemented and wired
+    # through construction (no configuration framework)
+    new_use_case = CalculateWalletValueUseCase(
+        repository, ValuationService(new_adapter)
+    )
+    result = new_use_case.calculate("wallet-1", "USD")
+
+    # THEN valuations return totals computed from the new provider's rates
+    assert old_use_case.calculate("wallet-1", "USD").total == 200
+    assert result.total == 300
+    assert result.currency == "USD"
+    assert new_adapter.lookups == [("bitcoin", "USD")]
+    # AND no valuation rule or domain code is modified: the same
+    # ValuationService class values both adapters
+    assert type(old_use_case._valuation_service) is type(
+        new_use_case._valuation_service
+    )
