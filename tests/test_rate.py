@@ -101,3 +101,37 @@ def test_rate_be_001_1_s2_domain_tests_need_no_provider_technology():
         _imported_module_roots(wallet_source / "domain.py"),
     )
     assert imported_roots.isdisjoint(FORBIDDEN_DOMAIN_IMPORTS)
+
+
+class FakeHttpGet:
+    """Fake HTTP client: returns canned (status, body) per URL, records calls."""
+
+    def __init__(self, responses):
+        self._responses = responses
+        self.urls = []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        return self._responses[url]
+
+
+def test_rate_be_001_2_s1_provider_response_is_normalized_into_a_domain_rate():
+    # GIVEN the adapter is configured with a provider endpoint and its
+    # HTTP client is mocked to answer the bitcoin-to-USD rate
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=bitcoin&to=USD": (200, '{"rate": 100}')}
+    )
+    provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+    # WHEN the domain asks the adapter for the bitcoin-to-USD rate
+    rate = provider.rate("bitcoin", "USD")
+
+    # THEN the adapter sends an HTTPS/REST request to the configured
+    # provider for that stock type/currency pair
+    assert http_get.urls == ["https://rates.example.com/rates?from=bitcoin&to=USD"]
+    # AND the provider response is normalized into a domain-friendly rate
+    # AND the normalized rate is returned through the RateProvider port
+    assert rate == 100.0
+    assert isinstance(rate, float)
