@@ -8,7 +8,11 @@ import pytest
 from wallet.api_handler import AddStockApiHandler
 from wallet.domain import InvalidQuantityError, Stock, Wallet
 from wallet.persistence import DynamoDbWalletRepository
-from wallet.use_cases import AddStockToWalletUseCase, GetWalletUseCase
+from wallet.use_cases import (
+    AddStockToWalletUseCase,
+    GetWalletUseCase,
+    WalletNotFound,
+)
 
 
 class FakeWalletRepository:
@@ -341,3 +345,19 @@ def test_wallet_be_002_2_s1_wallet_is_loaded_through_the_repository():
     # AND the result contains the stocks "bitcoin" 2 and "petroleum" 3
     assert isinstance(result, Wallet)
     assert result.stocks == [Stock(2, "bitcoin"), Stock(3, "petroleum")]
+
+
+def test_wallet_be_002_2_s2_missing_wallet_returns_wallet_not_found():
+    # GIVEN a fake WalletRepository returns None
+    # for identifier "wallet-unknown"
+    repository = FakeWalletRepository({})
+    use_case = GetWalletUseCase(repository)
+
+    # WHEN the use case gets the wallet for "wallet-unknown"
+    result = use_case.get("wallet-unknown")
+
+    # THEN a WalletNotFound result is returned
+    assert isinstance(result, WalletNotFound)
+    assert result.wallet_id == "wallet-unknown"
+    # AND no stock list is constructed
+    assert not hasattr(result, "stocks")

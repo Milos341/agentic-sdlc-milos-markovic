@@ -28,6 +28,8 @@ class GetWalletUseCase:
 
     def get(self, wallet_id):
         wallet = self._wallet_repository.load(wallet_id)
+        if wallet is None:
+            return WalletNotFound(wallet_id=wallet_id)
         return wallet
 
 
