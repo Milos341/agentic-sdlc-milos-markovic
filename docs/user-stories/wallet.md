@@ -198,6 +198,17 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 **THEN**
 * The loaded wallet contains the stock "bitcoin" with quantity 2
 
+##### WALLET-BE-001.3-S2: Loading an unknown wallet id returns None
+
+**GIVEN**
+* No wallet was ever saved for identifier "wallet-unknown"
+
+**WHEN**
+* The DynamoDB Wallet Repository loads that identifier
+
+**THEN**
+* None is returned, the contract the use cases rely on to treat the wallet as missing
+
 ---
 
 ### Infrastructure sub-stories

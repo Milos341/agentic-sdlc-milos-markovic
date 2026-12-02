@@ -241,3 +241,15 @@ def test_wallet_be_001_3_s1_saved_wallet_can_be_loaded_again():
     assert table.items["WALLET#wallet-1"]["stocks"] == [
         {"stockType": "bitcoin", "quantity": Decimal(2)}
     ]
+
+
+def test_wallet_be_001_3_s2_loading_an_unknown_wallet_id_returns_none():
+    # GIVEN no wallet was ever saved for identifier "wallet-unknown"
+    table = FakeDynamoDbTable()
+    repository = DynamoDbWalletRepository(table)
+
+    # WHEN the DynamoDB Wallet Repository loads that identifier
+    loaded = repository.load("wallet-unknown")
+
+    # THEN None is returned, the contract the use cases rely on
+    assert loaded is None
