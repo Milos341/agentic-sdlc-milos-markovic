@@ -50,7 +50,7 @@
 * The request is rejected with a clear validation error (HTTP 4xx)
 * The wallet is unchanged
 
-> **Open question:** What happens when a stock of an already present type is added (replace or increase the quantity)? The architecture does not decide this. It is a later decision (see TD-3, API contract).
+> **Decision:** When a stock of an already present type is added, the quantities are summed. The architecture did not decide this; it is recorded and covered by WALLET-BE-001.2-S4.
 
 ---
 
