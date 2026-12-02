@@ -902,3 +902,40 @@ def test_wallet_story_003_s2_remove_a_stock():
         "stockType": "bitcoin",
         "removed": True,
     }
+
+
+def test_wallet_story_003_s3_unknown_wallet_is_rejected():
+    # GIVEN no wallet exists for the requested identifier
+    repository = FakeWalletRepository({})
+    handler = _wire_stock_endpoint(repository)
+
+    for event in (
+        {
+            "httpMethod": "PUT",
+            "pathParameters": {
+                "walletId": "wallet-x",
+                "stockType": "bitcoin",
+            },
+            "body": json.dumps({"quantity": 3}),
+        },
+        {
+            "httpMethod": "DELETE",
+            "pathParameters": {
+                "walletId": "wallet-x",
+                "stockType": "bitcoin",
+            },
+        },
+    ):
+        # WHEN I change or remove a stock in that wallet
+        response = handler.handle(event)
+
+        # THEN the response is a 404 with the error code wallet_not_found
+        assert response["statusCode"] == 404
+        body = json.loads(response["body"])
+        assert body == {
+            "error": "wallet_not_found",
+            "message": "Wallet not found",
+        }
+        # AND no wallet is created
+        assert repository.saved == {}
+        assert repository.wallets == {}
