@@ -177,3 +177,25 @@ def test_valuation_be_001_1_s2_missing_currency_is_rejected_without_calling_use_
     assert use_case.calls == []
     # AND the error response contains no stack trace or internal details
     assert "Traceback" not in response["body"]
+
+
+def test_valuation_be_001_1_s3_wallet_not_found_is_mapped_to_404_without_total():
+    # GIVEN the "calculate wallet value" use case returns a not-found result
+    # for the requested wallet identifier
+    use_case = FakeCalculateWalletValueUseCase(WalletNotFound("missing-wallet"))
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "missing-wallet"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN the handler maps the use case result to HTTP
+    response = handler.handle(event)
+
+    # THEN the client receives an HTTP 404
+    assert response["statusCode"] == 404
+    # AND the body carries the agreed error shape
+    body = json.loads(response["body"])
+    assert body == {"error": "wallet_not_found", "message": "Wallet not found"}
+    # AND no total valuation value is returned
+    assert "total" not in body
