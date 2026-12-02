@@ -1,14 +1,23 @@
-"""Tests for WALLET-STORY-001, backend sub-stories BE-001.1 and BE-001.2."""
+"""Tests for WALLET-STORY-001, 002 and 004, backend sub-stories."""
 
 import json
 from decimal import Decimal
 
 import pytest
 
-from wallet.api_handler import AddStockApiHandler
+from wallet.api_handler import (
+    AddStockApiHandler,
+    GetWalletApiHandler,
+    WalletApiHandler,
+)
 from wallet.domain import InvalidQuantityError, Stock, Wallet
 from wallet.persistence import DynamoDbWalletRepository
-from wallet.use_cases import AddStockToWalletUseCase
+from wallet.use_cases import (
+    AddStockToWalletUseCase,
+    GetWalletUseCase,
+    WalletNotFound,
+)
+from wallet.valuation import ValuationResult
 
 
 class FakeWalletRepository:
@@ -323,3 +332,358 @@ def test_wallet_story_001_s3_missing_stock_type_is_rejected_and_wallet_unchanged
     # AND the wallet is unchanged: nothing was saved
     assert repository.saved == {}
     assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]
+
+
+def test_wallet_be_002_2_s1_wallet_is_loaded_through_the_repository():
+    # GIVEN a fake WalletRepository holds a wallet
+    # with 2 "bitcoin" and 3 "petroleum" for identifier "wallet-1"
+    repository = FakeWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])}
+    )
+    use_case = GetWalletUseCase(repository)
+
+    # WHEN the use case gets the wallet for "wallet-1"
+    result = use_case.get("wallet-1")
+
+    # THEN the repository is asked to load the wallet by its identifier
+    assert repository.loaded_ids == ["wallet-1"]
+    # AND the result contains the stocks "bitcoin" 2 and "petroleum" 3
+    assert isinstance(result, Wallet)
+    assert result.stocks == [Stock(2, "bitcoin"), Stock(3, "petroleum")]
+
+
+def test_wallet_be_002_2_s2_missing_wallet_returns_wallet_not_found():
+    # GIVEN a fake WalletRepository returns None
+    # for identifier "wallet-unknown"
+    repository = FakeWalletRepository({})
+    use_case = GetWalletUseCase(repository)
+
+    # WHEN the use case gets the wallet for "wallet-unknown"
+    result = use_case.get("wallet-unknown")
+
+    # THEN a WalletNotFound result is returned
+    assert isinstance(result, WalletNotFound)
+    assert result.wallet_id == "wallet-unknown"
+    # AND no stock list is constructed
+    assert not hasattr(result, "stocks")
+
+
+class FakeGetWalletUseCase:
+    """Fake use case: records calls and returns a fixed wallet."""
+
+    def __init__(self, result):
+        self._result = result
+        self.calls = []
+
+    def get(self, wallet_id):
+        self.calls.append(wallet_id)
+        return self._result
+
+
+def test_wallet_be_002_1_s1_handler_calls_use_case_and_lists_stocks():
+    # GIVEN the handler receives a view request for a wallet identifier
+    # that exists with 2 "bitcoin" and 3 "petroleum"
+    use_case = FakeGetWalletUseCase(
+        Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])
+    )
+    handler = GetWalletApiHandler(use_case)
+    event = {"pathParameters": {"walletId": "wallet-1"}}
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the "get wallet" use case is called with the wallet identifier
+    assert use_case.calls == ["wallet-1"]
+    # AND the handler returns a success response listing both stocks
+    # with type and quantity
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body == {
+        "walletId": "wallet-1",
+        "stocks": [
+            {"stockType": "bitcoin", "quantity": 2},
+            {"stockType": "petroleum", "quantity": 3},
+        ],
+    }
+
+
+def test_wallet_be_002_1_s2_unknown_wallet_is_mapped_to_not_found():
+    # GIVEN the "get wallet" use case returns a WalletNotFound result
+    use_case = FakeGetWalletUseCase(WalletNotFound("wallet-unknown"))
+    handler = GetWalletApiHandler(use_case)
+    event = {"pathParameters": {"walletId": "wallet-unknown"}}
+
+    # WHEN the handler maps the use case result to HTTP
+    response = handler.handle(event)
+
+    # THEN the client receives an HTTP 404 with the error code wallet_not_found
+    assert response["statusCode"] == 404
+    body = json.loads(response["body"])
+    assert body == {"error": "wallet_not_found", "message": "Wallet not found"}
+    # AND the response contains no stock list and no stack trace
+    assert "stocks" not in body
+    assert "Traceback" not in response["body"]
+
+
+def _wire_get_wallet_endpoint(repository):
+    """Wire the real get-wallet handler and use case with a fake repository."""
+    return GetWalletApiHandler(GetWalletUseCase(repository))
+
+
+def test_wallet_story_002_s1_wallet_contents_are_returned():
+    # GIVEN I have a wallet containing 2 "bitcoin" and 3 "petroleum"
+    repository = FakeWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])}
+    )
+    handler = _wire_get_wallet_endpoint(repository)
+    event = {"pathParameters": {"walletId": "wallet-1"}}
+
+    # WHEN I request to view my wallet
+    response = handler.handle(event)
+
+    # THEN the response lists both stocks, each with its stock type and quantity
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body == {
+        "walletId": "wallet-1",
+        "stocks": [
+            {"stockType": "bitcoin", "quantity": 2},
+            {"stockType": "petroleum", "quantity": 3},
+        ],
+    }
+
+
+def test_wallet_story_002_s2_unknown_wallet_is_reported_as_not_found():
+    # GIVEN no wallet exists for the requested identifier
+    repository = FakeWalletRepository({})
+    handler = _wire_get_wallet_endpoint(repository)
+    event = {"pathParameters": {"walletId": "wallet-unknown"}}
+
+    # WHEN I request to view that wallet
+    response = handler.handle(event)
+
+    # THEN the response is a not-found error (HTTP 404)
+    assert response["statusCode"] == 404
+    body = json.loads(response["body"])
+    assert body == {"error": "wallet_not_found", "message": "Wallet not found"}
+    # AND no stock list is returned
+    assert "stocks" not in body
+
+
+def test_wallet_story_002_s3_saved_wallet_with_no_stocks_returns_an_empty_list():
+    # GIVEN a wallet that was saved with no stocks
+    repository = FakeWalletRepository({"wallet-1": Wallet([])})
+    handler = _wire_get_wallet_endpoint(repository)
+    event = {"pathParameters": {"walletId": "wallet-1"}}
+
+    # WHEN I request to view that wallet
+    response = handler.handle(event)
+
+    # THEN the wallet loads and returns 200 with an empty list
+    # (decided open question: a saved empty wallet is not "not found")
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body == {"walletId": "wallet-1", "stocks": []}
+
+
+def test_wallet_story_004_s1_invalid_quantity_is_rejected():
+    # GIVEN I have a wallet holding one "petroleum" stock with quantity 3
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(3, "petroleum")])})
+    handler = _wire_add_stock_endpoint(repository)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": -5}),
+    }
+
+    # WHEN I add a stock with quantity -5
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a 4xx validation error
+    # (code invalid_quantity)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_quantity"
+    assert body["message"]
+    # AND the wallet is unchanged and no valuation side effects occur
+    assert repository.saved == {}
+    assert repository.wallets["wallet-1"].stocks == [Stock(3, "petroleum")]
+
+
+def test_wallet_story_004_s2_malformed_request_body_is_rejected():
+    # GIVEN I have a wallet
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": '{"stockType": "bitcoin", "quantity": ',
+    }
+
+    # WHEN I send a request whose body is not valid JSON
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a 400 error (code invalid_body)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_body"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+
+
+class FakeCalculateWalletValueUseCase:
+    """Fake valuation use case: records calls and returns a fixed result."""
+
+    def __init__(self, result):
+        self._result = result
+        self.calls = []
+
+    def calculate(self, wallet_id, currency):
+        self.calls.append((wallet_id, currency))
+        return self._result
+
+
+def test_wallet_story_004_s3_missing_target_currency_is_rejected():
+    # GIVEN I have a wallet
+    # AND the valuation handler is wired with a fake use case
+    use_case = FakeCalculateWalletValueUseCase(
+        ValuationResult(total=206, currency="USD")
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": None,
+    }
+
+    # WHEN I request a valuation without a target currency
+    response = handler.handle(event)
+
+    # THEN the request is rejected with a 400 error (code missing_currency)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body == {
+        "error": "missing_currency",
+        "message": "Target currency is required",
+    }
+    # AND the "calculate wallet value" use case is not called
+    assert use_case.calls == []
+
+
+def test_wallet_be_004_1_s1_non_json_body_is_rejected():
+    # GIVEN the AddStockApiHandler receives a request whose body
+    # is not valid JSON
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": "not-json{",
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN a 400 error with the code invalid_body is returned
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_body"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_004_1_s2_negative_non_integer_or_boolean_quantity_is_rejected():
+    # GIVEN the AddStockApiHandler receives a request with
+    # quantity -5, a non-integer quantity, or a boolean quantity
+    invalid_bodies = [
+        json.dumps({"stockType": "bitcoin", "quantity": -5}),
+        json.dumps({"stockType": "bitcoin", "quantity": 2.5}),
+        json.dumps({"stockType": "bitcoin", "quantity": True}),
+    ]
+
+    for invalid_body in invalid_bodies:
+        use_case = FakeAddStockUseCase()
+        handler = AddStockApiHandler(use_case)
+        event = {
+            "pathParameters": {"walletId": "wallet-1"},
+            "body": invalid_body,
+        }
+
+        # WHEN the handler processes the request
+        response = handler.handle(event)
+
+        # THEN a 400 error with the code invalid_quantity is returned
+        assert response["statusCode"] == 400, invalid_body
+        body = json.loads(response["body"])
+        assert body["error"] == "invalid_quantity", invalid_body
+        assert body["message"]
+        # AND the "add stock" use case is not called
+        assert use_case.calls == []
+        # AND the error response contains no stack trace or internal details
+        assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_004_1_s3_missing_stock_type_is_rejected():
+    # GIVEN the AddStockApiHandler receives a request without a stock type
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"quantity": 2}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN a 400 error with the code missing_stock_type is returned
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "missing_stock_type"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_004_1_s4_missing_target_currency_is_rejected():
+    # GIVEN the WalletApiHandler receives a valuation request
+    # without a target currency
+    use_case = FakeCalculateWalletValueUseCase(
+        ValuationResult(total=206, currency="USD")
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {},
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN a 400 error with the code missing_currency is returned
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body == {
+        "error": "missing_currency",
+        "message": "Target currency is required",
+    }
+    # AND the "calculate wallet value" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_004_2_s1_domain_refuses_zero_or_negative_quantities():
+    # GIVEN a Wallet holding no stocks
+    for invalid_quantity in (0, -5):
+        wallet = Wallet([])
+
+        # WHEN add_stock is called with a stock whose quantity is
+        # 0 or negative
+        with pytest.raises(InvalidQuantityError):
+            wallet.add_stock(Stock(invalid_quantity, "bitcoin"))
+
+        # THEN InvalidQuantityError is raised
+        # AND the wallet's stocks are unchanged
+        assert wallet.stocks == []

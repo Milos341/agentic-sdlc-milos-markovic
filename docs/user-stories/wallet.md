@@ -322,9 +322,21 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The response is a not-found error (HTTP 404 or the contract equivalent)
 * No stock list is returned
 
-> **Open question:** The route and response schema of the view-wallet operation are defined in the API contract, which is not yet written (TD-3).
+### WALLET-STORY-002-S3: Saved wallet with no stocks returns an empty list
+
+**GIVEN**
+* A wallet that was saved with no stocks
+
+**WHEN**
+* I request to view that wallet
+
+**THEN**
+* The response is a 200 success
+* The stock list is empty (no error is returned)
+
+> **Decision:** The view-wallet operation is `GET /wallets/{walletId}`, handled by a new `GetWalletApiHandler` that calls `GetWalletUseCase(repository).get(wallet_id)`. A success response is 200 with `{"walletId": ..., "stocks": [{"stockType": ..., "quantity": ...}]}`; an unknown wallet returns 404 with `{"error": "wallet_not_found", "message": "Wallet not found"}`.
 >
-> **Open question:** A wallet item is only persisted when a stock is added (`src/wallet/persistence.py`), so a wallet that was never populated loads as `None` and is treated as not found. Whether such a wallet should instead be returned as an empty wallet is a contract decision the architecture does not make.
+> **Decision:** A wallet that was saved with no stocks loads as an empty wallet and returns 200 with an empty `stocks` list. A wallet that was never saved loads as `None` and is treated as not found (404), the contract the use cases rely on.
 
 ---
 
@@ -520,7 +532,7 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * The request is rejected with a 400 error (code `missing_currency`)
 * The "calculate wallet value" use case is not called
 
-> **Open question:** The complete request schema and validation rules (field lengths, allowed characters for stock types, accepted numeric formats) belong to the API contract, which is not yet defined (TD-3). The current handler (`src/wallet/api_handler.py`) accepts any non-empty string as a stock type and only integer quantities.
+> **Decision:** The validation rules of the current handler stand for this story: any non-empty string is accepted as a stock type, and only integer quantities greater than zero are accepted. The complete request schema (field lengths, allowed characters, accepted numeric formats) remains with the API contract (TD-3). The scenarios were already implemented by the existing handler and domain; they are covered by characterization tests.
 
 ---
 

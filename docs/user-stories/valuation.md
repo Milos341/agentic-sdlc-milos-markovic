@@ -304,9 +304,9 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * No valuation result is produced for the wallet
 * The stored wallet is unchanged
 
-> **Open question:** The exact HTTP status code and error code of the valuation-unavailable response are part of the API contract, which is not yet defined (TD-3; Chapter 8, section 8.3, "exact contract is a later decision").
+> **Decision:** The valuation-unavailable response is HTTP 503 with the body `{"error": "valuation_unavailable", "message": "Valuation is currently unavailable"}`, produced through the existing `_error` helper of `WalletApiHandler`.
 >
-> **Open question:** The current `WalletApiHandler` (`src/wallet/api_handler.py`) does not catch `RateProviderError`; where the error is caught and mapped (handler, use case or a decorator) is an implementation decision the architecture does not make.
+> **Decision:** `WalletApiHandler` is the only place that catches `RateProviderError` (the use case and the domain let it propagate). The handler logs the provider error with `logging.getLogger(__name__).warning` and returns the generic 503 response; provider diagnostic text never reaches the client (Chapter 8, section 8.7).
 
 ---
 

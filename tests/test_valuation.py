@@ -1,13 +1,18 @@
-"""Tests for VALUATION-STORY-001, backend sub-stories BE-001.1 to BE-001.3."""
+"""Tests for VALUATION-STORY-001 and VALUATION-STORY-002."""
 
 import ast
 import json
+import logging
 from pathlib import Path
 
 import pytest
 
 from wallet.api_handler import WalletApiHandler
-from wallet.domain import Stock, Wallet
+from wallet.domain import (
+    RateProviderError,
+    Stock,
+    Wallet,
+)
 from wallet.use_cases import CalculateWalletValueUseCase, WalletNotFound
 from wallet.valuation import ValuationResult, ValuationService
 
@@ -361,3 +366,204 @@ def test_valuation_story_001_s2_end_to_end_uses_chosen_currency_rates():
     assert response["headers"] == {"Content-Type": "application/json"}
     # AND the body contains the EUR total 186 (2 * 90 + 3 * 2), not the USD total 206
     assert json.loads(response["body"]) == {"total": 186, "currency": "EUR"}
+
+
+class PartialFailureRateProvider:
+    """Fake RateProvider: succeeds for some pairs, raises for others."""
+
+    def __init__(self, rates, error):
+        self._rates = rates
+        self._error = error
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        if (stock_type, currency) in self._rates:
+            return self._rates[(stock_type, currency)]
+        raise self._error
+
+
+def test_valuation_be_002_2_s1_a_failing_rate_aborts_the_whole_valuation():
+    # GIVEN a wallet holds 2 "bitcoin" and 3 "petroleum"
+    wallet = Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])
+    # AND a fake RateProvider succeeds for bitcoin and raises
+    # RateProviderError for petroleum
+    rates = PartialFailureRateProvider(
+        {("bitcoin", "USD"): 100}, RateProviderError("petroleum rate unavailable")
+    )
+    service = ValuationService(rates)
+
+    # WHEN the Valuation Domain Service computes the wallet value in USD
+    result = None
+    with pytest.raises(RateProviderError) as exc_info:
+        result = service.value(wallet, "USD")
+
+    # THEN RateProviderError propagates to the caller
+    assert exc_info.value is rates._error
+    # AND no ValuationResult is created or returned
+    assert result is None
+    assert not isinstance(result, ValuationResult)
+
+
+class SaveRecordingWalletRepository:
+    """Fake WalletRepository: records every save, keeps wallets in memory."""
+
+    def __init__(self, wallets):
+        self.wallets = wallets
+        self.saved = {}
+
+    def load(self, wallet_id):
+        return self.wallets.get(wallet_id)
+
+    def save(self, wallet_id, wallet):
+        self.saved[wallet_id] = wallet
+        self.wallets[wallet_id] = wallet
+
+
+def test_valuation_be_002_2_s2_the_wallet_is_not_modified_by_a_failed_valuation():
+    # GIVEN a fake WalletRepository holds a wallet
+    # with 2 "bitcoin" and 3 "petroleum"
+    original_stocks = [Stock(2, "bitcoin"), Stock(3, "petroleum")]
+    repository = SaveRecordingWalletRepository({"wallet-1": Wallet(original_stocks)})
+    # AND a fake RateProvider raises RateProviderError
+    error = RateProviderError("provider down")
+    rates = RaisingRateProvider(error)
+    use_case = CalculateWalletValueUseCase(repository, ValuationService(rates))
+
+    # WHEN the "calculate wallet value" use case runs
+    with pytest.raises(RateProviderError) as exc_info:
+        use_case.calculate("wallet-1", "USD")
+
+    # THEN the error propagates out of the use case
+    assert exc_info.value is error
+    # AND the repository is not asked to save anything
+    assert repository.saved == {}
+    # AND the wallet in the repository is unchanged
+    assert repository.wallets["wallet-1"].stocks == original_stocks
+
+
+class RaisingCalculateWalletValueUseCase:
+    """Fake use case: raises a given error when called."""
+
+    def __init__(self, error):
+        self._error = error
+        self.calls = []
+
+    def calculate(self, wallet_id, currency):
+        self.calls.append((wallet_id, currency))
+        raise self._error
+
+
+def test_valuation_be_002_1_s1_rate_provider_error_becomes_503_without_total():
+    # GIVEN the "calculate wallet value" use case raises RateProviderError
+    use_case = RaisingCalculateWalletValueUseCase(
+        RateProviderError("provider 503: connection reset by peer")
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN the handler maps the failure to HTTP
+    response = handler.handle(event)
+
+    # THEN an HTTP 5xx error response with a valuation-unavailable
+    # error code is returned
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    # AND the response body contains no total field
+    assert "total" not in body
+    # AND the response contains no stack trace, provider URL or provider payload
+    assert "Traceback" not in response["body"]
+    assert "connection reset" not in response["body"]
+    assert "provider" not in response["body"]
+
+
+def test_valuation_be_002_1_s2_provider_details_stay_out_of_the_client_response(
+    caplog,
+):
+    # GIVEN the raised RateProviderError message contains
+    # provider-specific diagnostic text
+    diagnostic = "GET https://rates.example.com failed: upstream timeout after 3s"
+    use_case = RaisingCalculateWalletValueUseCase(RateProviderError(diagnostic))
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN the handler builds the error response
+    with caplog.at_level(logging.WARNING, logger="wallet.api_handler"):
+        response = handler.handle(event)
+
+    # THEN the client response contains only a generic
+    # valuation-unavailable message
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    assert body["message"] == "Valuation is currently unavailable"
+    # AND diagnostic context is logged, not returned
+    assert diagnostic in caplog.text
+    assert "rates.example.com" not in response["body"]
+    assert "timeout" not in response["body"]
+    assert "Traceback" not in response["body"]
+
+
+def test_valuation_story_002_s1_provider_failure_returns_valuation_unavailable():
+    # GIVEN I have a wallet containing 2 stocks of type "bitcoin"
+    repository = SaveRecordingWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin")])}
+    )
+    # AND the external rate provider is unavailable: every lookup fails
+    use_case = CalculateWalletValueUseCase(
+        repository, ValuationService(RaisingRateProvider(RateProviderError("down")))
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN I request the value of my wallet in USD
+    response = handler.handle(event)
+
+    # THEN the response is an error indicating that valuation is unavailable
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    # AND the response contains no total valuation value
+    assert "total" not in body
+    assert "total" not in response["body"]
+
+
+def test_valuation_story_002_s2_no_partial_total_is_computed_or_persisted():
+    # GIVEN I have a wallet containing 2 "bitcoin" and 3 "petroleum"
+    original_stocks = [Stock(2, "bitcoin"), Stock(3, "petroleum")]
+    repository = SaveRecordingWalletRepository({"wallet-1": Wallet(original_stocks)})
+    # AND the rate provider supplies the bitcoin rate but fails for petroleum
+    use_case = CalculateWalletValueUseCase(
+        repository,
+        ValuationService(
+            PartialFailureRateProvider(
+                {("bitcoin", "USD"): 100},
+                RateProviderError("no petroleum rate"),
+            )
+        ),
+    )
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN I request the value of the wallet in USD
+    response = handler.handle(event)
+
+    # THEN no valuation result is produced for the wallet
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert "total" not in body
+    # AND the stored wallet is unchanged
+    assert repository.saved == {}
+    assert repository.wallets["wallet-1"].stocks == original_stocks
