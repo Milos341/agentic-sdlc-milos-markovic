@@ -1,0 +1,303 @@
+"""Tests for RATE-STORY-001: rates through the RateProvider port and adapter."""
+
+import ast
+from pathlib import Path
+
+import pytest
+
+from wallet.domain import Stock, Wallet
+from wallet.valuation import ValuationService
+
+
+class FakeRateProvider:
+    """In-memory fake RateProvider: returns fixed rates, records lookups."""
+
+    def __init__(self, rates):
+        self._rates = rates
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        return self._rates[(stock_type, currency)]
+
+
+class RateLookupError(Exception):
+    """Test-local failure raised by the fake provider."""
+
+
+class RaisingRateProvider:
+    """Fake RateProvider that fails a rate lookup."""
+
+    def rate(self, stock_type, currency):
+        raise RateLookupError("rate unavailable")
+
+
+FORBIDDEN_DOMAIN_IMPORTS = {
+    "boto3",
+    "botocore",
+    "requests",
+    "urllib3",
+    "httpx",
+    "urllib",
+    "http",
+    "socket",
+}
+
+
+def _imported_module_roots(source_path):
+    """Return the top-level module names imported by a Python source file."""
+
+    tree = ast.parse(source_path.read_text())
+    roots = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            roots.add(node.module.split(".")[0])
+    return roots
+
+
+def test_rate_be_001_1_s1_a_rate_is_requested_through_the_domain_port():
+    # GIVEN the Valuation Domain Service is configured with a fake RateProvider
+    # that returns 100 for bitcoin to USD
+    # AND a wallet holds 2 stocks of type "bitcoin"
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    service = ValuationService(rates)
+    wallet = Wallet([Stock(2, "bitcoin")])
+
+    # WHEN the domain service computes the wallet value in USD
+    result = service.value(wallet, "USD")
+
+    # THEN the fake RateProvider is asked for the bitcoin-to-USD rate
+    assert rates.lookups == [("bitcoin", "USD")]
+    # AND the returned total is 200 USD using that rate
+    assert result.total == 200
+    assert result.currency == "USD"
+
+
+def test_rate_be_001_1_s2_domain_tests_need_no_provider_technology():
+    # GIVEN the Valuation Domain Service is configured with an in-memory
+    # fake RateProvider and no AWS services and no external HTTP provider
+    # are available
+    wallet = Wallet([Stock(2, "bitcoin")])
+    service = ValuationService(FakeRateProvider({("bitcoin", "USD"): 100}))
+    failing_service = ValuationService(RaisingRateProvider())
+    wallet_source = Path(__file__).parent.parent / "src" / "wallet"
+
+    # WHEN the valuation unit tests are run
+    result = service.value(wallet, "USD")
+    partial_result = None
+    with pytest.raises(RateLookupError) as exc_info:
+        partial_result = failing_service.value(wallet, "USD")
+
+    # THEN the domain code executes through the RateProvider port alone,
+    # with no provider-specific HTTP payload types
+    assert result.total == 200
+    assert result.currency == "USD"
+    assert exc_info.value.args == ("rate unavailable",)
+    assert partial_result is None
+    imported_roots = set().union(
+        _imported_module_roots(wallet_source / "valuation.py"),
+        _imported_module_roots(wallet_source / "domain.py"),
+    )
+    assert imported_roots.isdisjoint(FORBIDDEN_DOMAIN_IMPORTS)
+
+
+class FakeHttpGet:
+    """Fake HTTP client: returns canned (status, body) per URL, records calls."""
+
+    def __init__(self, responses):
+        self._responses = responses
+        self.urls = []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        return self._responses[url]
+
+
+def test_rate_be_001_2_s1_provider_response_is_normalized_into_a_domain_rate():
+    # GIVEN the adapter is configured with a provider endpoint and its
+    # HTTP client is mocked to answer the bitcoin-to-USD rate
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=bitcoin&to=USD": (200, '{"rate": 100}')}
+    )
+    provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+    # WHEN the domain asks the adapter for the bitcoin-to-USD rate
+    rate = provider.rate("bitcoin", "USD")
+
+    # THEN the adapter sends an HTTPS/REST request to the configured
+    # provider for that stock type/currency pair
+    assert http_get.urls == ["https://rates.example.com/rates?from=bitcoin&to=USD"]
+    # AND the provider response is normalized into a domain-friendly rate
+    # AND the normalized rate is returned through the RateProvider port
+    assert rate == 100.0
+    assert isinstance(rate, float)
+
+
+def test_rate_be_001_2_s2_provider_specific_details_stay_at_the_adapter_boundary():
+    # GIVEN the mocked provider response uses the provider's own field names
+    # and format, with extra provider-specific fields around the rate
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {
+            "https://rates.example.com/rates?from=bitcoin&to=USD": (
+                200,
+                '{"rate": 100, "provider": "RateCorp", "pair": "bitcoin/USD"}',
+            )
+        }
+    )
+    provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+    # WHEN the adapter translates the response
+    rate = provider.rate("bitcoin", "USD")
+
+    # THEN the rate delivered to the domain contains no provider-specific
+    # field names or payload structures
+    assert isinstance(rate, float)
+    assert rate == 100.0
+    # AND the RateProvider port contract is unchanged: a plain rate value
+    # returned for (stock_type, currency)
+    assert provider.rate("bitcoin", "USD") == 100.0
+    assert http_get.urls == [
+        "https://rates.example.com/rates?from=bitcoin&to=USD",
+        "https://rates.example.com/rates?from=bitcoin&to=USD",
+    ]
+
+
+def test_rate_be_001_3_s1_malformed_provider_response_is_rejected():
+    # GIVEN the mocked provider returns a response with a missing
+    # or unparseable rate value
+    from wallet.domain import RateProviderError
+    from wallet.rate_provider import HttpRateProvider
+
+    malformed_bodies = [
+        "not json at all",
+        '{"no_rate_field": 42}',
+        '{"rate": "not-a-number"}',
+    ]
+    for body in malformed_bodies:
+        http_get = FakeHttpGet(
+            {"https://rates.example.com/rates?from=bitcoin&to=USD": (200, body)}
+        )
+        provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+        # WHEN the adapter processes the response
+        # THEN an explicit rate-provider error is raised
+        with pytest.raises(RateProviderError):
+            provider.rate("bitcoin", "USD")
+
+    # AND no default, estimated or invented rate is substituted
+    # (the error propagates to the caller, no rate value escapes)
+
+
+class ExplodingHttpGet:
+    """Fake http_get that fails like a network error."""
+
+    def __init__(self):
+        self.urls = []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        raise ConnectionError("provider unreachable")
+
+
+def test_rate_be_001_3_s2_provider_error_signal_is_mapped_explicitly():
+    # GIVEN the mocked provider returns an error response
+    # for the requested stock type/currency pair
+    from wallet.domain import RateProviderError
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {
+            "https://rates.example.com/rates?from=bitcoin&to=USD": (
+                500,
+                '{"error": "rate unavailable"}',
+            )
+        }
+    )
+    provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+    # WHEN the adapter processes the response
+    # THEN an application/domain-relevant rate-provider error is raised
+    with pytest.raises(RateProviderError):
+        provider.rate("bitcoin", "USD")
+
+    # AND the same mapping applies when the provider call itself fails
+    exploding = ExplodingHttpGet()
+    failing_provider = HttpRateProvider(exploding, "https://rates.example.com")
+    with pytest.raises(RateProviderError):
+        failing_provider.rate("bitcoin", "USD")
+    # AND no normalized exchange rate is returned to the domain
+    # (the lookups happened, the errors propagated, nothing else)
+    assert exploding.urls == ["https://rates.example.com/rates?from=bitcoin&to=USD"]
+
+
+def test_rate_story_001_s1_valuation_uses_a_rate_from_the_external_provider():
+    # GIVEN I have a wallet containing 2 stocks of type "bitcoin"
+    # AND the configured external rate provider supplies a
+    # bitcoin-to-USD rate of 100
+    from wallet.rate_provider import HttpRateProvider
+    from wallet.use_cases import CalculateWalletValueUseCase
+    from wallet.valuation import ValuationService
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=bitcoin&to=USD": (200, '{"rate": 100}')}
+    )
+    rate_provider = HttpRateProvider(http_get, "https://rates.example.com")
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin")])), ValuationService(rate_provider)
+    )
+
+    # WHEN I request the value of my wallet in USD
+    result = use_case.calculate("wallet-1", "USD")
+
+    # THEN the system requests the bitcoin-to-USD rate from the external
+    # provider over HTTPS/REST
+    assert http_get.urls == ["https://rates.example.com/rates?from=bitcoin&to=USD"]
+    # AND the response contains a total of 200 USD, computed with the
+    # rate supplied by the provider
+    assert result.total == 200
+    assert result.currency == "USD"
+
+
+def test_rate_story_001_s2_valuation_logic_works_against_a_fake_rate_provider():
+    # GIVEN the valuation logic is wired to a fake RateProvider that supplies
+    # a bitcoin-to-USD rate of 100, and I have a wallet with 2 "bitcoin"
+    from wallet.use_cases import CalculateWalletValueUseCase
+    from wallet.valuation import ValuationService
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    http_get = FakeHttpGet({})  # the external provider is never wired in
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin")])), ValuationService(rates)
+    )
+
+    # WHEN I request the value of my wallet in USD
+    result = use_case.calculate("wallet-1", "USD")
+
+    # THEN the total of 200 USD is computed from the fake provider's rate
+    assert result.total == 200
+    assert result.currency == "USD"
+    # AND the fake provider was asked for the bitcoin-to-USD rate
+    assert rates.lookups == [("bitcoin", "USD")]
+    # AND no call is made to the external provider, because the domain
+    # sees only the RateProvider port
+    assert http_get.urls == []

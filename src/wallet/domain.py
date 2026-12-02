@@ -13,6 +13,10 @@ class InvalidQuantityError(ValueError):
     """Raised when a stock quantity is zero or negative."""
 
 
+class RateProviderError(Exception):
+    """Raised when the external rate provider fails or returns unusable data."""
+
+
 class Wallet:
     def __init__(self, stocks):
         self.stocks = list(stocks)
