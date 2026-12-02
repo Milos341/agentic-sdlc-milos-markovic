@@ -268,7 +268,7 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 * All valuation tests pass without any call to an external provider
 * The domain sees only the `RateProvider` port in both cases
 
-> **Open question:** The concrete mechanism for selecting among multiple provider adapters at deployment (for example an environment variable) is not fixed by the architecture; Chapter 8, section 8.4 only states that provider endpoint and settings are deployment configuration.
+> **Decision:** No configuration framework is used: the active provider is chosen by constructing the wanted adapter and passing it to `ValuationService` at wiring time. `HttpRateProvider` receives its HTTP callable and base URL through its constructor, so a different provider changes only the wiring.
 >
 > **Open question:** Authentication of a replacement provider (credentials, API keys, secret store) is a later decision (Chapter 8, section 8.6).
 

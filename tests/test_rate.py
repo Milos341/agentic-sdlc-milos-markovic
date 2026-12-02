@@ -335,3 +335,42 @@ def test_rate_be_002_1_s1_the_domain_service_calls_only_the_port_interface():
     ).read_text()
     for marker in ("http", "url", "boto3", "requests", "example.com", "payload"):
         assert marker not in domain_source.lower()
+
+
+def test_rate_be_002_1_s2_adapter_dependencies_are_injected_not_embedded():
+    # GIVEN HttpRateProvider receives its HTTP callable and base URL
+    # through the constructor
+    from wallet.rate_provider import HttpRateProvider
+
+    first_get = FakeHttpGet(
+        {"https://old.example.com/rates?from=bitcoin&to=USD": (200, '{"rate": 100}')}
+    )
+    second_get = FakeHttpGet(
+        {"https://new.example.com/v2/rates?from=bitcoin&to=USD": (200, '{"rate": 90}')}
+    )
+
+    # WHEN the adapter is constructed with a different HTTP client
+    # and endpoint
+    first = HttpRateProvider(first_get, "https://old.example.com")
+    second = HttpRateProvider(second_get, "https://new.example.com/v2")
+    rates = [first.rate("bitcoin", "USD"), second.rate("bitcoin", "USD")]
+
+    # THEN the adapter's behavior changes without any change to the
+    # domain service
+    assert rates == [100.0, 90.0]
+    assert first_get.urls == ["https://old.example.com/rates?from=bitcoin&to=USD"]
+    assert second_get.urls == ["https://new.example.com/v2/rates?from=bitcoin&to=USD"]
+    # AND no provider URL or credential is hard-coded in domain logic
+    domain_source = (
+        Path(__file__).parent.parent / "src" / "wallet" / "valuation.py"
+    ).read_text()
+    for marker in ("http", "url", "example.com"):
+        assert marker not in domain_source.lower()
+    # AND the domain service still values a wallet with either adapter
+    assert (
+        ValuationService(first).value(Wallet([Stock(2, "bitcoin")]), "USD").total == 200
+    )
+    assert (
+        ValuationService(second).value(Wallet([Stock(2, "bitcoin")]), "USD").total
+        == 180
+    )
