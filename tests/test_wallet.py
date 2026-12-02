@@ -1,7 +1,10 @@
-"""Tests for WALLET-STORY-001, backend sub-story BE-001.2."""
+"""Tests for WALLET-STORY-001, backend sub-stories BE-001.1 and BE-001.2."""
+
+import json
 
 import pytest
 
+from wallet.api_handler import AddStockApiHandler
 from wallet.domain import InvalidQuantityError, Stock, Wallet
 from wallet.use_cases import AddStockToWalletUseCase
 
@@ -74,3 +77,34 @@ def test_wallet_be_001_2_s4_adding_an_existing_stock_type_sums_quantities():
     # THEN the wallet saved through the repository contains
     # a single "bitcoin" stock with quantity 5
     assert repository.saved["wallet-1"].stocks == [Stock(5, "bitcoin")]
+
+
+class FakeAddStockUseCase:
+    """Fake use case: records the values it receives."""
+
+    def __init__(self):
+        self.calls = []
+
+    def add_stock(self, wallet_id, stock_type, quantity):
+        self.calls.append((wallet_id, stock_type, quantity))
+
+
+def test_wallet_be_001_1_s1_handler_calls_use_case_and_returns_created_stock():
+    # GIVEN the Wallet API Handler receives a request with stock type "bitcoin"
+    # and quantity 2 for wallet "wallet-1"
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": 2}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN the "add stock" use case is called with the parsed values
+    assert use_case.calls == [("wallet-1", "bitcoin", 2)]
+    # AND the handler returns a success response containing the stored stock
+    assert response["statusCode"] == 201
+    body = json.loads(response["body"])
+    assert body == {"walletId": "wallet-1", "stockType": "bitcoin", "quantity": 2}
