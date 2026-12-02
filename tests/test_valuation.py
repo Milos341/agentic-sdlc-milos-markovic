@@ -1,7 +1,8 @@
-"""Tests for VALUATION-STORY-001, backend sub-stories BE-001.1 to BE-001.3."""
+"""Tests for VALUATION-STORY-001 and VALUATION-STORY-002."""
 
 import ast
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -478,3 +479,32 @@ def test_valuation_be_002_1_s1_rate_provider_error_becomes_503_without_total():
     assert "Traceback" not in response["body"]
     assert "connection reset" not in response["body"]
     assert "provider" not in response["body"]
+
+
+def test_valuation_be_002_1_s2_provider_details_stay_out_of_the_client_response(
+    caplog,
+):
+    # GIVEN the raised RateProviderError message contains
+    # provider-specific diagnostic text
+    diagnostic = "GET https://rates.example.com failed: upstream timeout after 3s"
+    use_case = RaisingCalculateWalletValueUseCase(RateProviderError(diagnostic))
+    handler = WalletApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN the handler builds the error response
+    with caplog.at_level(logging.WARNING, logger="wallet.api_handler"):
+        response = handler.handle(event)
+
+    # THEN the client response contains only a generic
+    # valuation-unavailable message
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    assert body["message"] == "Valuation is currently unavailable"
+    # AND diagnostic context is logged, not returned
+    assert diagnostic in caplog.text
+    assert "rates.example.com" not in response["body"]
+    assert "timeout" not in response["body"]
+    assert "Traceback" not in response["body"]
