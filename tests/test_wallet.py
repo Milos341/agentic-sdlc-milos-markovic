@@ -621,3 +621,26 @@ def test_wallet_be_004_1_s2_negative_non_integer_or_boolean_quantity_is_rejected
         assert use_case.calls == []
         # AND the error response contains no stack trace or internal details
         assert "Traceback" not in response["body"]
+
+
+def test_wallet_be_004_1_s3_missing_stock_type_is_rejected():
+    # GIVEN the AddStockApiHandler receives a request without a stock type
+    use_case = FakeAddStockUseCase()
+    handler = AddStockApiHandler(use_case)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"quantity": 2}),
+    }
+
+    # WHEN the handler processes the request
+    response = handler.handle(event)
+
+    # THEN a 400 error with the code missing_stock_type is returned
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "missing_stock_type"
+    assert body["message"]
+    # AND the "add stock" use case is not called
+    assert use_case.calls == []
+    # AND the error response contains no stack trace or internal details
+    assert "Traceback" not in response["body"]
