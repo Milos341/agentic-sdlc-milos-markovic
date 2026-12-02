@@ -135,3 +135,34 @@ def test_rate_be_001_2_s1_provider_response_is_normalized_into_a_domain_rate():
     # AND the normalized rate is returned through the RateProvider port
     assert rate == 100.0
     assert isinstance(rate, float)
+
+
+def test_rate_be_001_2_s2_provider_specific_details_stay_at_the_adapter_boundary():
+    # GIVEN the mocked provider response uses the provider's own field names
+    # and format, with extra provider-specific fields around the rate
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {
+            "https://rates.example.com/rates?from=bitcoin&to=USD": (
+                200,
+                '{"rate": 100, "provider": "RateCorp", "pair": "bitcoin/USD"}',
+            )
+        }
+    )
+    provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+    # WHEN the adapter translates the response
+    rate = provider.rate("bitcoin", "USD")
+
+    # THEN the rate delivered to the domain contains no provider-specific
+    # field names or payload structures
+    assert isinstance(rate, float)
+    assert rate == 100.0
+    # AND the RateProvider port contract is unchanged: a plain rate value
+    # returned for (stock_type, currency)
+    assert provider.rate("bitcoin", "USD") == 100.0
+    assert http_get.urls == [
+        "https://rates.example.com/rates?from=bitcoin&to=USD",
+        "https://rates.example.com/rates?from=bitcoin&to=USD",
+    ]
