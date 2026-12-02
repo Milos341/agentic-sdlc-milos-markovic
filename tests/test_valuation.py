@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 from wallet.api_handler import WalletApiHandler
-from wallet.domain import Stock, Wallet
+from wallet.domain import (
+    RateProviderError,
+    Stock,
+    Wallet,
+)
 from wallet.use_cases import CalculateWalletValueUseCase, WalletNotFound
 from wallet.valuation import ValuationResult, ValuationService
 
@@ -361,3 +365,40 @@ def test_valuation_story_001_s2_end_to_end_uses_chosen_currency_rates():
     assert response["headers"] == {"Content-Type": "application/json"}
     # AND the body contains the EUR total 186 (2 * 90 + 3 * 2), not the USD total 206
     assert json.loads(response["body"]) == {"total": 186, "currency": "EUR"}
+
+
+class PartialFailureRateProvider:
+    """Fake RateProvider: succeeds for some pairs, raises for others."""
+
+    def __init__(self, rates, error):
+        self._rates = rates
+        self._error = error
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        if (stock_type, currency) in self._rates:
+            return self._rates[(stock_type, currency)]
+        raise self._error
+
+
+def test_valuation_be_002_2_s1_a_failing_rate_aborts_the_whole_valuation():
+    # GIVEN a wallet holds 2 "bitcoin" and 3 "petroleum"
+    wallet = Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])
+    # AND a fake RateProvider succeeds for bitcoin and raises
+    # RateProviderError for petroleum
+    rates = PartialFailureRateProvider(
+        {("bitcoin", "USD"): 100}, RateProviderError("petroleum rate unavailable")
+    )
+    service = ValuationService(rates)
+
+    # WHEN the Valuation Domain Service computes the wallet value in USD
+    result = None
+    with pytest.raises(RateProviderError) as exc_info:
+        result = service.value(wallet, "USD")
+
+    # THEN RateProviderError propagates to the caller
+    assert exc_info.value is rates._error
+    # AND no ValuationResult is created or returned
+    assert result is None
+    assert not isinstance(result, ValuationResult)
