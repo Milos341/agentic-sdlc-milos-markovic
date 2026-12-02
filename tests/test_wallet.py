@@ -253,3 +253,29 @@ def test_wallet_be_001_3_s2_loading_an_unknown_wallet_id_returns_none():
 
     # THEN None is returned, the contract the use cases rely on
     assert loaded is None
+
+
+def _wire_add_stock_endpoint(repository):
+    """Wire the real handler and use case with only a fake repository."""
+    use_case = AddStockToWalletUseCase(repository)
+    return AddStockApiHandler(use_case)
+
+
+def test_wallet_story_001_s1_added_stock_is_stored_and_confirmed():
+    # GIVEN I have a wallet that does not contain any bitcoin
+    repository = FakeWalletRepository({"wallet-1": Wallet([])})
+    handler = _wire_add_stock_endpoint(repository)
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "body": json.dumps({"stockType": "bitcoin", "quantity": 2}),
+    }
+
+    # WHEN I add a stock of type "bitcoin" with quantity 2
+    response = handler.handle(event)
+
+    # THEN the wallet contains a stock of type "bitcoin" with quantity 2
+    assert repository.saved["wallet-1"].stocks == [Stock(2, "bitcoin")]
+    # AND the response confirms the stored stock
+    assert response["statusCode"] == 201
+    body = json.loads(response["body"])
+    assert body == {"walletId": "wallet-1", "stockType": "bitcoin", "quantity": 2}
