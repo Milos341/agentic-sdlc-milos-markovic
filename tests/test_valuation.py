@@ -646,3 +646,39 @@ def test_valuation_be_003_2_s1_an_unconvertible_stock_type_aborts_the_valuation(
     # AND no partial total (bitcoin only) is produced or returned
     assert result is None
     assert not isinstance(result, ValuationResult)
+
+
+class CurrencyRecordingRaisingRateProvider:
+    """Fake RateProvider: records every (stock_type, currency) and always fails."""
+
+    def __init__(self, error):
+        self._error = error
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        raise self._error
+
+
+def test_valuation_be_003_2_s2_no_alternative_currency_is_tried():
+    # GIVEN a wallet holds 2 "bitcoin"
+    wallet = Wallet([Stock(2, "bitcoin")])
+    # AND a fake RateProvider raises RateProviderError for every
+    # bitcoin-to-CHF request
+    error = RateProviderError("no CHF rates")
+    rates = CurrencyRecordingRaisingRateProvider(error)
+    service = ValuationService(rates)
+
+    # WHEN the wallet value is computed in CHF
+    result = None
+    with pytest.raises(RateProviderError) as exc_info:
+        result = service.value(wallet, "CHF")
+
+    # THEN the valuation fails with RateProviderError
+    assert exc_info.value is error
+    # AND the service does not request any rate for a different
+    # target currency
+    assert rates.lookups == [("bitcoin", "CHF")]
+    # AND no ValuationResult is returned
+    assert result is None
+    assert not isinstance(result, ValuationResult)
