@@ -579,3 +579,32 @@ def test_rate_be_003_1_s1_a_cache_hit_avoids_the_underlying_provider():
     # AND the cached rate is returned through the RateProvider port
     assert first_rate == 100.0
     assert second_rate == 100.0
+
+
+def test_rate_be_003_1_s2_cache_expiry_triggers_a_fresh_call():
+    # GIVEN a bitcoin-to-USD rate was cached
+    from wallet.rate_provider import CachingRateProvider
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(rates, ttl_seconds=30, clock=clock)
+    service = ValuationService(caching_provider)
+    wallet = Wallet([Stock(2, "bitcoin")])
+    first_result = service.value(wallet, "USD")
+
+    # AND the entry is expired
+    rates._rates[("bitcoin", "USD")] = 150
+    clock.advance(31)
+
+    # WHEN the rate is requested again
+    second_result = service.value(wallet, "USD")
+
+    # THEN the underlying provider is called once
+    assert rates.lookups == [("bitcoin", "USD"), ("bitcoin", "USD")]
+    # AND the newly returned rate is passed to the domain
+    assert first_result.total == 200
+    assert second_result.total == 300
+    # AND the cache entry is refreshed
+    third_result = service.value(wallet, "USD")
+    assert third_result.total == 300
+    assert rates.lookups == [("bitcoin", "USD"), ("bitcoin", "USD")]

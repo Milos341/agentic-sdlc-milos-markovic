@@ -65,7 +65,9 @@ class CachingRateProvider:
         key = (stock_type, currency)
         cached = self._entries.get(key)
         if cached is not None:
-            return cached
+            fetched_at, value = cached
+            if self._clock() - fetched_at < self._ttl_seconds:
+                return value
         value = self._provider.rate(stock_type, currency)
-        self._entries[key] = value
+        self._entries[key] = (self._clock(), value)
         return value
