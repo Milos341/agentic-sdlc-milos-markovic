@@ -685,3 +685,38 @@ def test_rate_story_003_s1_repeated_valuations_reuse_cached_rates():
     # AND the total equals the previous total
     assert first_result.total == 230
     assert second_result.total == first_result.total
+
+
+def test_rate_story_003_s2_cached_rates_expire():
+    # GIVEN a bitcoin-to-USD rate was cached
+    from wallet.rate_provider import CachingRateProvider
+    from wallet.use_cases import CalculateWalletValueUseCase
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(rates, ttl_seconds=30, clock=clock)
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin")])),
+        ValuationService(caching_provider),
+    )
+    first_result = use_case.calculate("wallet-1", "USD")
+
+    # AND the cache lifetime has elapsed
+    rates._rates[("bitcoin", "USD")] = 150
+    clock.advance(30)
+
+    # WHEN the rate is requested again
+    second_result = use_case.calculate("wallet-1", "USD")
+
+    # THEN the provider is called again
+    assert rates.lookups == [("bitcoin", "USD"), ("bitcoin", "USD")]
+    # AND the fresh rate is used
+    assert first_result.total == 200
+    assert second_result.total == 300
