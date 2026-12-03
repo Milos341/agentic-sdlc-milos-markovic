@@ -8,6 +8,7 @@ import pytest
 from wallet.api_handler import (
     AddStockApiHandler,
     GetWalletApiHandler,
+    StockApiHandler,
     WalletApiHandler,
 )
 from wallet.domain import InvalidQuantityError, Stock, Wallet
@@ -15,6 +16,8 @@ from wallet.persistence import DynamoDbWalletRepository
 from wallet.use_cases import (
     AddStockToWalletUseCase,
     GetWalletUseCase,
+    RemoveStockUseCase,
+    UpdateStockQuantityUseCase,
     WalletNotFound,
 )
 from wallet.valuation import ValuationResult
@@ -687,3 +690,252 @@ def test_wallet_be_004_2_s1_domain_refuses_zero_or_negative_quantities():
         # THEN InvalidQuantityError is raised
         # AND the wallet's stocks are unchanged
         assert wallet.stocks == []
+
+
+def test_wallet_be_003_2_s1_updating_a_quantity_replaces_the_existing_entry():
+    # GIVEN a fake WalletRepository holds a wallet with "bitcoin" 5
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(5, "bitcoin")])})
+    use_case = UpdateStockQuantityUseCase(repository)
+
+    # WHEN the use case sets the "bitcoin" quantity to 3
+    use_case.update("wallet-1", "bitcoin", 3)
+
+    # THEN the wallet saved through the repository contains
+    # a single "bitcoin" stock with quantity 3
+    assert repository.saved["wallet-1"].stocks == [Stock(3, "bitcoin")]
+
+
+def test_wallet_be_003_2_s2_removing_a_stock_deletes_the_entry():
+    # GIVEN a fake WalletRepository holds a wallet
+    # with 2 "bitcoin" and 3 "petroleum"
+    repository = FakeWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])}
+    )
+    use_case = RemoveStockUseCase(repository)
+
+    # WHEN the use case removes "bitcoin"
+    use_case.remove("wallet-1", "bitcoin")
+
+    # THEN the wallet saved through the repository contains
+    # only "petroleum" with quantity 3
+    assert repository.saved["wallet-1"].stocks == [Stock(3, "petroleum")]
+
+
+def test_wallet_be_003_2_s3_no_save_happens_for_a_missing_wallet():
+    # GIVEN a fake WalletRepository returns None
+    # for the requested identifier
+    actions = [
+        ("update", lambda use_case: use_case.update("wallet-x", "bitcoin", 3)),
+        ("remove", lambda use_case: use_case.remove("wallet-x", "bitcoin")),
+    ]
+    for action_name, action in actions:
+        repository = FakeWalletRepository({})
+        update_use_case = UpdateStockQuantityUseCase(repository)
+        remove_use_case = RemoveStockUseCase(repository)
+
+        # WHEN the use case updates or removes a stock in that wallet
+        use_case = update_use_case if action_name == "update" else remove_use_case
+        result = action(use_case)
+
+        # THEN a WalletNotFound result is returned
+        assert isinstance(result, WalletNotFound), action_name
+        assert result.wallet_id == "wallet-x"
+        # AND the repository is not asked to save anything
+        assert repository.saved == {}, action_name
+
+
+class RecordingUpdateUseCase:
+    """Fake update use case: records calls and returns a fixed result."""
+
+    def __init__(self, result=None):
+        self.result = result
+        self.calls = []
+
+    def update(self, wallet_id, stock_type, quantity):
+        self.calls.append((wallet_id, stock_type, quantity))
+        return self.result
+
+
+class RecordingRemoveUseCase:
+    """Fake remove use case: records calls and returns a fixed result."""
+
+    def __init__(self, result=None):
+        self.result = result
+        self.calls = []
+
+    def remove(self, wallet_id, stock_type):
+        self.calls.append((wallet_id, stock_type))
+        return self.result
+
+
+def test_wallet_be_003_1_s1_valid_update_and_remove_request():
+    # GIVEN the handler receives a request for an existing wallet
+    # with a stock type and a valid new quantity (update)
+    # or a stock type (remove)
+    update_use_case = RecordingUpdateUseCase()
+    remove_use_case = RecordingRemoveUseCase()
+    handler = StockApiHandler(update_use_case, remove_use_case)
+    update_event = {
+        "httpMethod": "PUT",
+        "pathParameters": {"walletId": "wallet-1", "stockType": "bitcoin"},
+        "body": json.dumps({"quantity": 3}),
+    }
+    remove_event = {
+        "httpMethod": "DELETE",
+        "pathParameters": {"walletId": "wallet-1", "stockType": "bitcoin"},
+    }
+
+    # WHEN the handler processes the requests
+    update_response = handler.handle(update_event)
+    remove_response = handler.handle(remove_event)
+
+    # THEN the corresponding use case is called with the wallet
+    # identifier and parsed values
+    assert update_use_case.calls == [("wallet-1", "bitcoin", 3)]
+    assert remove_use_case.calls == [("wallet-1", "bitcoin")]
+    # AND a success response confirming the resulting stock or removal
+    # is returned
+    assert update_response["statusCode"] == 200
+    assert json.loads(update_response["body"]) == {
+        "walletId": "wallet-1",
+        "stockType": "bitcoin",
+        "quantity": 3,
+    }
+    assert remove_response["statusCode"] == 200
+    assert json.loads(remove_response["body"]) == {
+        "walletId": "wallet-1",
+        "stockType": "bitcoin",
+        "removed": True,
+    }
+
+
+def test_wallet_be_003_1_s2_unknown_wallet_is_mapped_to_not_found():
+    # GIVEN the update/remove use case returns a WalletNotFound result
+    not_found = WalletNotFound("wallet-x")
+    update_use_case = RecordingUpdateUseCase(not_found)
+    remove_use_case = RecordingRemoveUseCase(not_found)
+    handler = StockApiHandler(update_use_case, remove_use_case)
+
+    for event in (
+        {
+            "httpMethod": "PUT",
+            "pathParameters": {
+                "walletId": "wallet-x",
+                "stockType": "bitcoin",
+            },
+            "body": json.dumps({"quantity": 3}),
+        },
+        {
+            "httpMethod": "DELETE",
+            "pathParameters": {
+                "walletId": "wallet-x",
+                "stockType": "bitcoin",
+            },
+        },
+    ):
+        # WHEN the handler maps the use case result to HTTP
+        response = handler.handle(event)
+
+        # THEN the client receives an HTTP 404 with the error code
+        # wallet_not_found
+        assert response["statusCode"] == 404
+        body = json.loads(response["body"])
+        assert body == {
+            "error": "wallet_not_found",
+            "message": "Wallet not found",
+        }
+        # AND no wallet is created and the response contains no stack trace
+        assert "Traceback" not in response["body"]
+
+
+def _wire_stock_endpoint(repository):
+    """Wire the real update/remove handler and use cases with a fake repository."""
+    return StockApiHandler(
+        UpdateStockQuantityUseCase(repository), RemoveStockUseCase(repository)
+    )
+
+
+def test_wallet_story_003_s1_change_the_quantity_of_a_stock():
+    # GIVEN I have a wallet containing "bitcoin" with quantity 5
+    repository = FakeWalletRepository({"wallet-1": Wallet([Stock(5, "bitcoin")])})
+    handler = _wire_stock_endpoint(repository)
+    event = {
+        "httpMethod": "PUT",
+        "pathParameters": {"walletId": "wallet-1", "stockType": "bitcoin"},
+        "body": json.dumps({"quantity": 3}),
+    }
+
+    # WHEN I change the "bitcoin" quantity to 3
+    response = handler.handle(event)
+
+    # THEN the wallet contains a single "bitcoin" stock with quantity 3
+    assert repository.saved["wallet-1"].stocks == [Stock(3, "bitcoin")]
+    # AND the response confirms the updated stock
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == {
+        "walletId": "wallet-1",
+        "stockType": "bitcoin",
+        "quantity": 3,
+    }
+
+
+def test_wallet_story_003_s2_remove_a_stock():
+    # GIVEN I have a wallet containing 2 "bitcoin" and 3 "petroleum"
+    repository = FakeWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])}
+    )
+    handler = _wire_stock_endpoint(repository)
+    event = {
+        "httpMethod": "DELETE",
+        "pathParameters": {"walletId": "wallet-1", "stockType": "bitcoin"},
+    }
+
+    # WHEN I remove the "bitcoin" stock
+    response = handler.handle(event)
+
+    # THEN the wallet contains only "petroleum" with quantity 3
+    assert repository.saved["wallet-1"].stocks == [Stock(3, "petroleum")]
+    # AND the response confirms the removal
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == {
+        "walletId": "wallet-1",
+        "stockType": "bitcoin",
+        "removed": True,
+    }
+
+
+def test_wallet_story_003_s3_unknown_wallet_is_rejected():
+    # GIVEN no wallet exists for the requested identifier
+    repository = FakeWalletRepository({})
+    handler = _wire_stock_endpoint(repository)
+
+    for event in (
+        {
+            "httpMethod": "PUT",
+            "pathParameters": {
+                "walletId": "wallet-x",
+                "stockType": "bitcoin",
+            },
+            "body": json.dumps({"quantity": 3}),
+        },
+        {
+            "httpMethod": "DELETE",
+            "pathParameters": {
+                "walletId": "wallet-x",
+                "stockType": "bitcoin",
+            },
+        },
+    ):
+        # WHEN I change or remove a stock in that wallet
+        response = handler.handle(event)
+
+        # THEN the response is a 404 with the error code wallet_not_found
+        assert response["statusCode"] == 404
+        body = json.loads(response["body"])
+        assert body == {
+            "error": "wallet_not_found",
+            "message": "Wallet not found",
+        }
+        # AND no wallet is created
+        assert repository.saved == {}
+        assert repository.wallets == {}

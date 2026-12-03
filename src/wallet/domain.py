@@ -33,3 +33,16 @@ class Wallet:
                 )
                 return
         self.stocks.append(stock)
+
+    def set_stock_quantity(self, stock_type, quantity):
+        if quantity <= 0:
+            raise InvalidQuantityError(
+                f"Quantity must be greater than zero, got {quantity}"
+            )
+        for index, existing in enumerate(self.stocks):
+            if existing.stock_type == stock_type:
+                self.stocks[index] = Stock(quantity, stock_type)
+                return
+
+    def remove_stock(self, stock_type):
+        self.stocks = [stock for stock in self.stocks if stock.stock_type != stock_type]

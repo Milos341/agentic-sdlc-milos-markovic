@@ -103,3 +103,53 @@ class GetWalletApiHandler:
                 ],
             },
         )
+
+
+class StockApiHandler:
+    """Entry adapter for changing or removing a stock in a wallet."""
+
+    def __init__(self, update_use_case, remove_use_case):
+        self._update_use_case = update_use_case
+        self._remove_use_case = remove_use_case
+
+    def handle(self, event):
+        wallet_id = event["pathParameters"]["walletId"]
+        stock_type = event["pathParameters"]["stockType"]
+        http_method = event["httpMethod"]
+        if http_method == "PUT":
+            body = AddStockApiHandler._parse_body(event)
+            if body is None:
+                return _error(400, "invalid_body", "Request body must be valid JSON")
+            quantity = body.get("quantity")
+            if (
+                not isinstance(quantity, int)
+                or isinstance(quantity, bool)
+                or quantity <= 0
+            ):
+                return _error(
+                    400, "invalid_quantity", "Quantity must be a positive number"
+                )
+            result = self._update_use_case.update(wallet_id, stock_type, quantity)
+            if isinstance(result, WalletNotFound):
+                return _error(404, "wallet_not_found", "Wallet not found")
+            return _response(
+                200,
+                {
+                    "walletId": wallet_id,
+                    "stockType": stock_type,
+                    "quantity": quantity,
+                },
+            )
+        if http_method == "DELETE":
+            result = self._remove_use_case.remove(wallet_id, stock_type)
+            if isinstance(result, WalletNotFound):
+                return _error(404, "wallet_not_found", "Wallet not found")
+            return _response(
+                200,
+                {
+                    "walletId": wallet_id,
+                    "stockType": stock_type,
+                    "removed": True,
+                },
+            )
+        return _error(405, "method_not_allowed", "Method not allowed")

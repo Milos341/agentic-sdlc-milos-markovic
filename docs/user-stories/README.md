@@ -38,12 +38,12 @@ Status changes to **Written** only after the user approves the bundle. WALLET-ST
 | RATE-STORY-001 | Value uses exchange rates from the external provider | Core (Pareto 20%) | Written |
 | VALUATION-STORY-002 | Clear error instead of a partial value | Supporting | Written |
 | WALLET-STORY-002 | View wallet | Supporting | Written |
-| WALLET-STORY-003 | Change or remove a stock | Supporting | Pending |
+| WALLET-STORY-003 | Change or remove a stock | Supporting | Written |
 | WALLET-STORY-004 | Invalid input rejected | Supporting | Written |
-| VALUATION-STORY-003 | Unsupported currency or stock type | Supporting | Pending |
-| RATE-STORY-002 | Replace the rate provider | Supporting | Pending |
+| VALUATION-STORY-003 | Unsupported currency or stock type | Supporting | Written |
+| RATE-STORY-002 | Replace the rate provider | Supporting | Written |
 | RATE-STORY-003 | Cache exchange rates | Supporting | Pending |
 
-**Pareto Progress: 3/3 core stories written (100%); 3/3 issue-#12 Supporting stories implemented (VALUATION-STORY-002, WALLET-STORY-002, WALLET-STORY-004), 4 drafted**
+**Pareto Progress: 3/3 core stories written (100%); 6/6 issue-#12 Supporting stories implemented so far (VALUATION-STORY-002/003, WALLET-STORY-002/003/004, RATE-STORY-002), 1 drafted**
 
 Bundles live in one file per domain: `wallet.md` (WALLET-STORY-001, 002, 003, 004), `valuation.md` (VALUATION-STORY-001, 002, 003), `rate.md` (RATE-STORY-001, 002, 003).

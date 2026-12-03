@@ -567,3 +567,187 @@ def test_valuation_story_002_s2_no_partial_total_is_computed_or_persisted():
     # AND the stored wallet is unchanged
     assert repository.saved == {}
     assert repository.wallets["wallet-1"].stocks == original_stocks
+
+
+class FakeHttpGet:
+    """Fake HTTP client: returns canned (status, body) per URL, records calls."""
+
+    def __init__(self, responses):
+        self._responses = responses
+        self.urls = []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        return self._responses[url]
+
+
+def test_valuation_be_003_1_s1_non_200_provider_response_for_a_pair_raises_error():
+    # GIVEN the mocked provider returns a non-200 status
+    # for the requested stock type/currency pair
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=gold&to=USD": (404, "{}")}
+    )
+    provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+    # WHEN the adapter is asked for that rate
+    # THEN RateProviderError is raised
+    with pytest.raises(RateProviderError):
+        provider.rate("gold", "USD")
+
+    # AND no rate value is returned and no default rate is invented
+    # (the lookup happened, the error propagated)
+    assert http_get.urls == ["https://rates.example.com/rates?from=gold&to=USD"]
+
+
+def test_valuation_be_003_1_s2_response_without_a_usable_rate_raises_error():
+    # GIVEN the mocked provider returns 200 with a body that has
+    # no rate field or a non-numeric rate
+    from wallet.rate_provider import HttpRateProvider
+
+    unusable_bodies = ["{}", '{"no_rate": 42}', '{"rate": "unavailable"}']
+    for body in unusable_bodies:
+        http_get = FakeHttpGet(
+            {
+                "https://rates.example.com/rates?from=gold&to=USD": (200, body),
+            }
+        )
+        provider = HttpRateProvider(http_get, "https://rates.example.com")
+
+        # WHEN the adapter processes the response
+        # THEN RateProviderError is raised
+        with pytest.raises(RateProviderError):
+            provider.rate("gold", "USD")
+
+    # AND no rate value is returned to the domain
+    # (every lookup raised, nothing escaped the adapter)
+    assert http_get.urls == [
+        "https://rates.example.com/rates?from=gold&to=USD",
+    ]
+
+
+def test_valuation_be_003_2_s1_an_unconvertible_stock_type_aborts_the_valuation():
+    # GIVEN a wallet holds 2 "bitcoin" and 1 "gold"
+    wallet = Wallet([Stock(2, "bitcoin"), Stock(1, "gold")])
+    # AND a fake RateProvider returns a bitcoin-to-USD rate and raises
+    # RateProviderError for gold
+    error = RateProviderError("no gold rate")
+    rates = PartialFailureRateProvider({("bitcoin", "USD"): 100}, error)
+    service = ValuationService(rates)
+
+    # WHEN the Valuation Domain Service computes the wallet value in USD
+    result = None
+    with pytest.raises(RateProviderError) as exc_info:
+        result = service.value(wallet, "USD")
+
+    # THEN RateProviderError propagates to the caller
+    assert exc_info.value is error
+    # AND no partial total (bitcoin only) is produced or returned
+    assert result is None
+    assert not isinstance(result, ValuationResult)
+
+
+class CurrencyRecordingRaisingRateProvider:
+    """Fake RateProvider: records every (stock_type, currency) and always fails."""
+
+    def __init__(self, error):
+        self._error = error
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        raise self._error
+
+
+def test_valuation_be_003_2_s2_no_alternative_currency_is_tried():
+    # GIVEN a wallet holds 2 "bitcoin"
+    wallet = Wallet([Stock(2, "bitcoin")])
+    # AND a fake RateProvider raises RateProviderError for every
+    # bitcoin-to-CHF request
+    error = RateProviderError("no CHF rates")
+    rates = CurrencyRecordingRaisingRateProvider(error)
+    service = ValuationService(rates)
+
+    # WHEN the wallet value is computed in CHF
+    result = None
+    with pytest.raises(RateProviderError) as exc_info:
+        result = service.value(wallet, "CHF")
+
+    # THEN the valuation fails with RateProviderError
+    assert exc_info.value is error
+    # AND the service does not request any rate for a different
+    # target currency
+    assert rates.lookups == [("bitcoin", "CHF")]
+    # AND no ValuationResult is returned
+    assert result is None
+    assert not isinstance(result, ValuationResult)
+
+
+def _wire_valuation_endpoint(repository, rate_provider):
+    """Wire the real handler, use case and domain service with fakes."""
+    from wallet.rate_provider import HttpRateProvider  # noqa: F401
+
+    use_case = CalculateWalletValueUseCase(repository, ValuationService(rate_provider))
+    return WalletApiHandler(use_case)
+
+
+def test_valuation_story_003_s1_unsupported_stock_type_produces_an_explicit_error():
+    # GIVEN I have a wallet containing a stock of type "gold"
+    # AND no exchange rate exists for "gold" to USD (the provider answers 404)
+    repository = SaveRecordingWalletRepository({"wallet-1": Wallet([Stock(1, "gold")])})
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=gold&to=USD": (404, "{}")}
+    )
+    handler = _wire_valuation_endpoint(
+        repository, HttpRateProvider(http_get, "https://rates.example.com")
+    )
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "USD"},
+    }
+
+    # WHEN I request the value of my wallet in USD
+    response = handler.handle(event)
+
+    # THEN the response is an error indicating that valuation is unavailable
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    # AND no rate is invented or substituted and no total value is returned
+    assert "total" not in body
+    assert http_get.urls == ["https://rates.example.com/rates?from=gold&to=USD"]
+
+
+def test_valuation_story_003_s2_unsupported_currency_produces_explicit_error():
+    # GIVEN I have a wallet containing 2 "bitcoin"
+    # AND no rates to "CHF" exist for any stock type (the provider answers 404)
+    repository = SaveRecordingWalletRepository(
+        {"wallet-1": Wallet([Stock(2, "bitcoin")])}
+    )
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {"https://rates.example.com/rates?from=bitcoin&to=CHF": (404, "{}")}
+    )
+    handler = _wire_valuation_endpoint(
+        repository, HttpRateProvider(http_get, "https://rates.example.com")
+    )
+    event = {
+        "pathParameters": {"walletId": "wallet-1"},
+        "queryStringParameters": {"currency": "CHF"},
+    }
+
+    # WHEN I request the value of my wallet in CHF
+    response = handler.handle(event)
+
+    # THEN the response is an error indicating that valuation is unavailable
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["error"] == "valuation_unavailable"
+    # AND the total is not computed in a different currency as a fallback
+    assert "total" not in body
+    assert http_get.urls == ["https://rates.example.com/rates?from=bitcoin&to=CHF"]
+    assert "USD" not in json.dumps([u for u in http_get.urls])

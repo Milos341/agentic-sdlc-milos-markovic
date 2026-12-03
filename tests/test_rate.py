@@ -301,3 +301,246 @@ def test_rate_story_001_s2_valuation_logic_works_against_a_fake_rate_provider():
     # AND no call is made to the external provider, because the domain
     # sees only the RateProvider port
     assert http_get.urls == []
+
+
+class AnyPortRateProvider:
+    """Minimal port implementation: only rate(stock_type, currency)."""
+
+    def __init__(self, rates):
+        self._rates = rates
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        return self._rates[(stock_type, currency)]
+
+
+def test_rate_be_002_1_s1_the_domain_service_calls_only_the_port_interface():
+    # GIVEN the Valuation Domain Service is configured with any object
+    # exposing rate(stock_type, currency)
+    rates = AnyPortRateProvider({("bitcoin", "USD"): 120})
+    service = ValuationService(rates)
+    wallet = Wallet([Stock(2, "bitcoin")])
+
+    # WHEN the domain service values a wallet
+    result = service.value(wallet, "USD")
+
+    # THEN rates are obtained exclusively through that interface
+    assert rates.lookups == [("bitcoin", "USD")]
+    assert result.total == 240
+    # AND no provider-specific HTTP types, field names or URLs appear
+    # in the domain service
+    domain_source = (
+        Path(__file__).parent.parent / "src" / "wallet" / "valuation.py"
+    ).read_text()
+    for marker in ("http", "url", "boto3", "requests", "example.com", "payload"):
+        assert marker not in domain_source.lower()
+
+
+def test_rate_be_002_1_s2_adapter_dependencies_are_injected_not_embedded():
+    # GIVEN HttpRateProvider receives its HTTP callable and base URL
+    # through the constructor
+    from wallet.rate_provider import HttpRateProvider
+
+    first_get = FakeHttpGet(
+        {"https://old.example.com/rates?from=bitcoin&to=USD": (200, '{"rate": 100}')}
+    )
+    second_get = FakeHttpGet(
+        {"https://new.example.com/v2/rates?from=bitcoin&to=USD": (200, '{"rate": 90}')}
+    )
+
+    # WHEN the adapter is constructed with a different HTTP client
+    # and endpoint
+    first = HttpRateProvider(first_get, "https://old.example.com")
+    second = HttpRateProvider(second_get, "https://new.example.com/v2")
+    rates = [first.rate("bitcoin", "USD"), second.rate("bitcoin", "USD")]
+
+    # THEN the adapter's behavior changes without any change to the
+    # domain service
+    assert rates == [100.0, 90.0]
+    assert first_get.urls == ["https://old.example.com/rates?from=bitcoin&to=USD"]
+    assert second_get.urls == ["https://new.example.com/v2/rates?from=bitcoin&to=USD"]
+    # AND no provider URL or credential is hard-coded in domain logic
+    domain_source = (
+        Path(__file__).parent.parent / "src" / "wallet" / "valuation.py"
+    ).read_text()
+    for marker in ("http", "url", "example.com"):
+        assert marker not in domain_source.lower()
+    # AND the domain service still values a wallet with either adapter
+    assert (
+        ValuationService(first).value(Wallet([Stock(2, "bitcoin")]), "USD").total == 200
+    )
+    assert (
+        ValuationService(second).value(Wallet([Stock(2, "bitcoin")]), "USD").total
+        == 180
+    )
+
+
+class RecordingRateProviderProxy:
+    """Wraps any RateProvider and records every rate value it returns."""
+
+    def __init__(self, provider):
+        self._provider = provider
+        self.returned_rates = []
+
+    def rate(self, stock_type, currency):
+        value = self._provider.rate(stock_type, currency)
+        self.returned_rates.append(value)
+        return value
+
+
+def test_rate_be_002_2_s1_provider_payload_does_not_cross_the_port():
+    # GIVEN the mocked provider returns a JSON payload with the
+    # provider's own field names around the rate
+    from wallet.rate_provider import HttpRateProvider
+
+    http_get = FakeHttpGet(
+        {
+            "https://rates.example.com/rates?from=bitcoin&to=USD": (
+                200,
+                '{"rate": 100, "vendor": "RateCorp", "pair": "bitcoin/USD"}',
+            )
+        }
+    )
+    adapter = HttpRateProvider(http_get, "https://rates.example.com")
+    recorded = RecordingRateProviderProxy(adapter)
+    service = ValuationService(recorded)
+
+    # WHEN the adapter is asked for a rate and the domain values a wallet
+    result = service.value(Wallet([Stock(2, "bitcoin")]), "USD")
+
+    # THEN the value delivered to the domain is a plain numeric rate
+    assert recorded.returned_rates == [100.0]
+    assert isinstance(recorded.returned_rates[0], float)
+    assert result.total == 200
+    # AND the domain receives no provider field names or payload structure
+    assert not hasattr(result, "vendor")
+    assert "pair" not in str(recorded.returned_rates[0])
+
+
+class SecondProviderAdapter:
+    """A replacement provider adapter behind the same port."""
+
+    def __init__(self, rates):
+        self._rates = rates
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        return self._rates[(stock_type, currency)]
+
+
+def test_rate_be_002_2_s2_replacing_the_adapter_requires_no_domain_change():
+    # GIVEN a second provider adapter implementing the same
+    # rate(stock_type, currency) interface exists
+    # AND the domain service is wired to the first (fake) provider
+    first_adapter = FakeRateProvider({("bitcoin", "USD"): 100})
+    first_service = ValuationService(first_adapter)
+    # AND the wallet is the same in both cases
+    wallet = Wallet([Stock(2, "bitcoin")])
+    first_total = first_service.value(wallet, "USD").total
+
+    # WHEN the application is rewired from the first adapter to the second
+    second_adapter = SecondProviderAdapter({("bitcoin", "USD"): 120})
+    second_service = ValuationService(second_adapter)
+    second_result = second_service.value(wallet, "USD")
+
+    # THEN the Valuation Domain Service is not modified: it is the same
+    # unmodified class, and valuations return totals computed from
+    # the new provider's rates
+    assert first_total == 200
+    assert second_result.total == 240
+    assert second_result.currency == "USD"
+    assert second_adapter.lookups == [("bitcoin", "USD")]
+    # AND the domain module contains no reference to either provider
+    domain_source = (
+        Path(__file__).parent.parent / "src" / "wallet" / "valuation.py"
+    ).read_text()
+    for marker in ("http", "url", "FakeRateProvider", "SecondProviderAdapter"):
+        assert marker not in domain_source
+
+
+class NewExternalProviderAdapter:
+    """The replacement provider, wired through the same port."""
+
+    def __init__(self, rates):
+        self._rates = rates
+        self.lookups = []
+
+    def rate(self, stock_type, currency):
+        self.lookups.append((stock_type, currency))
+        return self._rates[(stock_type, currency)]
+
+
+def test_rate_story_002_s1_a_new_provider_is_wired_through_the_same_port():
+    # GIVEN the valuation logic runs against a provider adapter that
+    # implements rate(stock_type, currency)
+    # AND a new external rate provider must be used instead
+    from wallet.use_cases import CalculateWalletValueUseCase
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    wallet = Wallet([Stock(2, "bitcoin")])
+    repository = Repository(wallet)
+
+    old_adapter = FakeRateProvider({("bitcoin", "USD"): 100})
+    old_use_case = CalculateWalletValueUseCase(
+        repository, ValuationService(old_adapter)
+    )
+    new_adapter = NewExternalProviderAdapter({("bitcoin", "USD"): 150})
+
+    # WHEN the new provider's adapter is implemented and wired
+    # through construction (no configuration framework)
+    new_use_case = CalculateWalletValueUseCase(
+        repository, ValuationService(new_adapter)
+    )
+    result = new_use_case.calculate("wallet-1", "USD")
+
+    # THEN valuations return totals computed from the new provider's rates
+    assert old_use_case.calculate("wallet-1", "USD").total == 200
+    assert result.total == 300
+    assert result.currency == "USD"
+    assert new_adapter.lookups == [("bitcoin", "USD")]
+    # AND no valuation rule or domain code is modified: the same
+    # ValuationService class values both adapters
+    assert type(old_use_case._valuation_service) is type(
+        new_use_case._valuation_service
+    )
+
+
+def test_rate_story_002_s2_tests_run_against_a_fake_provider():
+    # GIVEN the valuation tests are wired to a fake RateProvider
+    from wallet.use_cases import CalculateWalletValueUseCase
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    http_get = FakeHttpGet({})  # the external provider is never wired in
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin")])), ValuationService(rates)
+    )
+
+    # WHEN the test suite runs (this test executes the valuation logic)
+    result = use_case.calculate("wallet-1", "USD")
+
+    # THEN all valuation passes without any call to an external provider
+    assert result.total == 200
+    assert result.currency == "USD"
+    assert rates.lookups == [("bitcoin", "USD")]
+    assert http_get.urls == []
+    # AND the domain sees only the RateProvider port in both cases
+    domain_source = (
+        Path(__file__).parent.parent / "src" / "wallet" / "valuation.py"
+    ).read_text()
+    for marker in ("http", "url", "requests", "boto3"):
+        assert marker not in domain_source.lower()
