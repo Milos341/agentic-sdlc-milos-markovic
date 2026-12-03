@@ -41,6 +41,18 @@
 * The total is computed from the rates to EUR, not the rates to USD
 * The response contains a total expressed in EUR and states that the currency is EUR
 
+### VALUATION-STORY-001-S3: Kata demo prints the wallet value
+
+**GIVEN**
+* The demo wires the real handlers, use cases, an in-memory repository and `HttpRateProvider` with a built-in fake `http_get` supplying bitcoin 100 and petroleum 2 USD
+
+**WHEN**
+* The demo runs
+
+**THEN**
+* It adds 2 bitcoin and 3 petroleum through `AddStockApiHandler`
+* It prints the valuation response with total 206 and currency USD
+
 > **Open question:** What numeric type and rounding rule must be used for the total (for example decimal precision or per-currency rounding)? The architecture leaves this open (TD-6, QS-1).
 >
 > **Open question:** How is a stock type that equals the target currency (for example "dollars" valued in USD) treated — as an identity conversion or as a rate lookup? The architecture does not decide this (Chapter 8, sections 8.1 and 8.4).
