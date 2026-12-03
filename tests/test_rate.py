@@ -608,3 +608,42 @@ def test_rate_be_003_1_s2_cache_expiry_triggers_a_fresh_call():
     third_result = service.value(wallet, "USD")
     assert third_result.total == 300
     assert rates.lookups == [("bitcoin", "USD"), ("bitcoin", "USD")]
+
+
+def test_rate_be_003_1_s3_a_failing_fetch_is_not_masked_by_the_cache():
+    # GIVEN no cached rate exists for the requested pair
+    # AND the underlying provider raises RateProviderError
+    from wallet.domain import RateProviderError
+    from wallet.rate_provider import CachingRateProvider
+
+    class FlakyRateProvider:
+        def __init__(self):
+            self.fail = True
+            self.lookups = []
+
+        def rate(self, stock_type, currency):
+            self.lookups.append((stock_type, currency))
+            if self.fail:
+                raise RateProviderError("rate provider unavailable")
+            return 100.0
+
+    flaky = FlakyRateProvider()
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(flaky, ttl_seconds=30, clock=clock)
+
+    # WHEN the caching provider is asked for the rate
+    with pytest.raises(RateProviderError):
+        caching_provider.rate("bitcoin", "USD")
+
+    # THEN RateProviderError propagates to the caller
+    assert flaky.lookups == [("bitcoin", "USD")]
+    # AND no rate from a previous, expired entry is served as a fresh rate
+    flaky.fail = False
+    assert caching_provider.rate("bitcoin", "USD") == 100.0
+    clock.advance(31)
+    flaky.fail = True
+    with pytest.raises(RateProviderError):
+        caching_provider.rate("bitcoin", "USD")
+    with pytest.raises(RateProviderError):
+        caching_provider.rate("bitcoin", "USD")
+    assert flaky.lookups == [("bitcoin", "USD")] * 4
