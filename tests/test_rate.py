@@ -1,4 +1,4 @@
-"""Tests for RATE-STORY-001: rates through the RateProvider port and adapter."""
+"""Tests for RATE stories: rates through the RateProvider port and adapter."""
 
 import ast
 from pathlib import Path
@@ -544,3 +544,38 @@ def test_rate_story_002_s2_tests_run_against_a_fake_provider():
     ).read_text()
     for marker in ("http", "url", "requests", "boto3"):
         assert marker not in domain_source.lower()
+
+
+class FakeClock:
+    """In-memory clock: returns a controlled number of seconds."""
+
+    def __init__(self, now=0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+def test_rate_be_003_1_s1_a_cache_hit_avoids_the_underlying_provider():
+    # GIVEN a caching RateProvider wraps a fake underlying provider
+    # AND a bitcoin-to-USD rate was already fetched
+    from wallet.rate_provider import CachingRateProvider
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(rates, ttl_seconds=30, clock=clock)
+    first_rate = caching_provider.rate("bitcoin", "USD")
+
+    # WHEN the same bitcoin-to-USD rate is requested again within the
+    # cache lifetime
+    clock.advance(10)
+    second_rate = caching_provider.rate("bitcoin", "USD")
+
+    # THEN the underlying provider is not called
+    assert rates.lookups == [("bitcoin", "USD")]
+    # AND the cached rate is returned through the RateProvider port
+    assert first_rate == 100.0
+    assert second_rate == 100.0
