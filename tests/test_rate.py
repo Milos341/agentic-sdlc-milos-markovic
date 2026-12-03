@@ -647,3 +647,41 @@ def test_rate_be_003_1_s3_a_failing_fetch_is_not_masked_by_the_cache():
     with pytest.raises(RateProviderError):
         caching_provider.rate("bitcoin", "USD")
     assert flaky.lookups == [("bitcoin", "USD")] * 4
+
+
+def test_rate_story_003_s1_repeated_valuations_reuse_cached_rates():
+    # GIVEN I request the value of a wallet containing 2 "bitcoin" and
+    # 3 "petroleum" in USD, and the provider supplies both rates
+    from wallet.rate_provider import CachingRateProvider
+    from wallet.use_cases import CalculateWalletValueUseCase
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100, ("petroleum", "USD"): 10})
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(rates, ttl_seconds=30, clock=clock)
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])),
+        ValuationService(caching_provider),
+    )
+    first_result = use_case.calculate("wallet-1", "USD")
+    lookups_after_first_request = list(rates.lookups)
+
+    # WHEN I request the same valuation again within the cache lifetime
+    clock.advance(10)
+    second_result = use_case.calculate("wallet-1", "USD")
+
+    # THEN the provider is not called again for either stock type
+    assert lookups_after_first_request == [
+        ("bitcoin", "USD"),
+        ("petroleum", "USD"),
+    ]
+    assert rates.lookups == lookups_after_first_request
+    # AND the total equals the previous total
+    assert first_result.total == 230
+    assert second_result.total == first_result.total
