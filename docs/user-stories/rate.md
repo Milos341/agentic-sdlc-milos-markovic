@@ -454,11 +454,11 @@ Not applicable. The user interface is out of scope (Chapter 1, scope notes; Chap
 **THEN**
 * The provider is called again and the fresh rate is used
 
-> **Open question:** The cache lifetime (TTL), staleness policy and invalidation rules are explicitly deferred by the architecture and must be recorded as an ADR when decided (TD-1; Chapter 8, section 8.4).
+> **Decision:** The cache lifetime (TTL), staleness policy and invalidation rules are recorded here rather than deferred: `CachingRateProvider(provider, ttl_seconds, clock)` receives the TTL and an injected clock returning seconds; an entry is fresh while `clock() - fetched_at < ttl_seconds`.
 >
-> **Open question:** Whether a stale cached rate may be served while the provider is failing is not decided; ADR-004 favors failing explicitly over returning a potentially outdated valuation. No scenario here asserts stale-serving behavior.
+> **Decision:** A stale cached rate is never served while the provider is failing. An expired entry is refetched, and a failed refetch raises `RateProviderError` and leaves no usable entry; no outdated valuation is returned, in line with ADR-004.
 >
-> **Open question:** The cache scope (per valuation request, per Lambda invocation or per warm container) is not decided; Lambda containers are stateless per request (Chapter 8, section 8.2).
+> **Decision:** The cache scope is the lifetime of the `CachingRateProvider` instance. Entries are keyed by `(stock_type, currency)`, so each warm instance keeps its own short-lived cache and a new instance starts empty.
 
 ---
 

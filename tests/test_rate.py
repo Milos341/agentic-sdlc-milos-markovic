@@ -1,4 +1,4 @@
-"""Tests for RATE-STORY-001: rates through the RateProvider port and adapter."""
+"""Tests for RATE stories: rates through the RateProvider port and adapter."""
 
 import ast
 from pathlib import Path
@@ -544,3 +544,179 @@ def test_rate_story_002_s2_tests_run_against_a_fake_provider():
     ).read_text()
     for marker in ("http", "url", "requests", "boto3"):
         assert marker not in domain_source.lower()
+
+
+class FakeClock:
+    """In-memory clock: returns a controlled number of seconds."""
+
+    def __init__(self, now=0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+def test_rate_be_003_1_s1_a_cache_hit_avoids_the_underlying_provider():
+    # GIVEN a caching RateProvider wraps a fake underlying provider
+    # AND a bitcoin-to-USD rate was already fetched
+    from wallet.rate_provider import CachingRateProvider
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(rates, ttl_seconds=30, clock=clock)
+    first_rate = caching_provider.rate("bitcoin", "USD")
+
+    # WHEN the same bitcoin-to-USD rate is requested again within the
+    # cache lifetime
+    clock.advance(10)
+    second_rate = caching_provider.rate("bitcoin", "USD")
+
+    # THEN the underlying provider is not called
+    assert rates.lookups == [("bitcoin", "USD")]
+    # AND the cached rate is returned through the RateProvider port
+    assert first_rate == 100.0
+    assert second_rate == 100.0
+
+
+def test_rate_be_003_1_s2_cache_expiry_triggers_a_fresh_call():
+    # GIVEN a bitcoin-to-USD rate was cached
+    from wallet.rate_provider import CachingRateProvider
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(rates, ttl_seconds=30, clock=clock)
+    service = ValuationService(caching_provider)
+    wallet = Wallet([Stock(2, "bitcoin")])
+    first_result = service.value(wallet, "USD")
+
+    # AND the entry is expired
+    rates._rates[("bitcoin", "USD")] = 150
+    clock.advance(31)
+
+    # WHEN the rate is requested again
+    second_result = service.value(wallet, "USD")
+
+    # THEN the underlying provider is called once
+    assert rates.lookups == [("bitcoin", "USD"), ("bitcoin", "USD")]
+    # AND the newly returned rate is passed to the domain
+    assert first_result.total == 200
+    assert second_result.total == 300
+    # AND the cache entry is refreshed
+    third_result = service.value(wallet, "USD")
+    assert third_result.total == 300
+    assert rates.lookups == [("bitcoin", "USD"), ("bitcoin", "USD")]
+
+
+def test_rate_be_003_1_s3_a_failing_fetch_is_not_masked_by_the_cache():
+    # GIVEN no cached rate exists for the requested pair
+    # AND the underlying provider raises RateProviderError
+    from wallet.domain import RateProviderError
+    from wallet.rate_provider import CachingRateProvider
+
+    class FlakyRateProvider:
+        def __init__(self):
+            self.fail = True
+            self.lookups = []
+
+        def rate(self, stock_type, currency):
+            self.lookups.append((stock_type, currency))
+            if self.fail:
+                raise RateProviderError("rate provider unavailable")
+            return 100.0
+
+    flaky = FlakyRateProvider()
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(flaky, ttl_seconds=30, clock=clock)
+
+    # WHEN the caching provider is asked for the rate
+    with pytest.raises(RateProviderError):
+        caching_provider.rate("bitcoin", "USD")
+
+    # THEN RateProviderError propagates to the caller
+    assert flaky.lookups == [("bitcoin", "USD")]
+    # AND no rate from a previous, expired entry is served as a fresh rate
+    flaky.fail = False
+    assert caching_provider.rate("bitcoin", "USD") == 100.0
+    clock.advance(31)
+    flaky.fail = True
+    with pytest.raises(RateProviderError):
+        caching_provider.rate("bitcoin", "USD")
+    with pytest.raises(RateProviderError):
+        caching_provider.rate("bitcoin", "USD")
+    assert flaky.lookups == [("bitcoin", "USD")] * 4
+
+
+def test_rate_story_003_s1_repeated_valuations_reuse_cached_rates():
+    # GIVEN I request the value of a wallet containing 2 "bitcoin" and
+    # 3 "petroleum" in USD, and the provider supplies both rates
+    from wallet.rate_provider import CachingRateProvider
+    from wallet.use_cases import CalculateWalletValueUseCase
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100, ("petroleum", "USD"): 10})
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(rates, ttl_seconds=30, clock=clock)
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin"), Stock(3, "petroleum")])),
+        ValuationService(caching_provider),
+    )
+    first_result = use_case.calculate("wallet-1", "USD")
+    lookups_after_first_request = list(rates.lookups)
+
+    # WHEN I request the same valuation again within the cache lifetime
+    clock.advance(10)
+    second_result = use_case.calculate("wallet-1", "USD")
+
+    # THEN the provider is not called again for either stock type
+    assert lookups_after_first_request == [
+        ("bitcoin", "USD"),
+        ("petroleum", "USD"),
+    ]
+    assert rates.lookups == lookups_after_first_request
+    # AND the total equals the previous total
+    assert first_result.total == 230
+    assert second_result.total == first_result.total
+
+
+def test_rate_story_003_s2_cached_rates_expire():
+    # GIVEN a bitcoin-to-USD rate was cached
+    from wallet.rate_provider import CachingRateProvider
+    from wallet.use_cases import CalculateWalletValueUseCase
+
+    class Repository:
+        def __init__(self, wallet):
+            self._wallet = wallet
+
+        def load(self, wallet_id):
+            return self._wallet
+
+    rates = FakeRateProvider({("bitcoin", "USD"): 100})
+    clock = FakeClock()
+    caching_provider = CachingRateProvider(rates, ttl_seconds=30, clock=clock)
+    use_case = CalculateWalletValueUseCase(
+        Repository(Wallet([Stock(2, "bitcoin")])),
+        ValuationService(caching_provider),
+    )
+    first_result = use_case.calculate("wallet-1", "USD")
+
+    # AND the cache lifetime has elapsed
+    rates._rates[("bitcoin", "USD")] = 150
+    clock.advance(30)
+
+    # WHEN the rate is requested again
+    second_result = use_case.calculate("wallet-1", "USD")
+
+    # THEN the provider is called again
+    assert rates.lookups == [("bitcoin", "USD"), ("bitcoin", "USD")]
+    # AND the fresh rate is used
+    assert first_result.total == 200
+    assert second_result.total == 300

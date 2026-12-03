@@ -50,3 +50,24 @@ class HttpRateProvider:
             return float(payload["rate"])
         except (TypeError, ValueError) as error:
             raise RateProviderError("Rate provider rate is not a number") from error
+
+
+class CachingRateProvider:
+    """RateProvider port decorator that caches rates per stock type/currency."""
+
+    def __init__(self, provider, ttl_seconds, clock):
+        self._provider = provider
+        self._ttl_seconds = ttl_seconds
+        self._clock = clock
+        self._entries = {}
+
+    def rate(self, stock_type, currency):
+        key = (stock_type, currency)
+        cached = self._entries.get(key)
+        if cached is not None:
+            fetched_at, value = cached
+            if self._clock() - fetched_at < self._ttl_seconds:
+                return value
+        value = self._provider.rate(stock_type, currency)
+        self._entries[key] = (self._clock(), value)
+        return value
