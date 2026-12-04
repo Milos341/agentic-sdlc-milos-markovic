@@ -29,7 +29,7 @@ The system is very small: 10 stories in total. A literal 20% (2 stories) would l
 
 ## Story inventory and status
 
-Status changes to **Written** only after the user approves the bundle. WALLET-STORY-001 was supplied by the user; VALUATION-STORY-001 and RATE-STORY-001 were approved earlier. VALUATION-STORY-002, WALLET-STORY-002 and WALLET-STORY-004 were approved for implementation under issue #12; the remaining Supporting bundles are still **Pending** approval.
+All ten stories are **Written** and implemented test-first under issue #12: every behavior scenario has a test named after its scenario ID (the Docker-based INFRA sub-stories are covered by `docker build`, `docker run` and the CI workflow).
 
 | ID | Title | Priority | Status |
 |---|---|---|---|
@@ -44,6 +44,6 @@ Status changes to **Written** only after the user approves the bundle. WALLET-ST
 | RATE-STORY-002 | Replace the rate provider | Supporting | Written |
 | RATE-STORY-003 | Cache exchange rates | Supporting | Written |
 
-**Pareto Progress: 3/3 core stories written (100%); 7/7 issue-#12 Supporting stories implemented so far (VALUATION-STORY-002/003, WALLET-STORY-002/003/004, RATE-STORY-002/003)**
+**Pareto Progress: 3/3 core stories written (100%); 7/7 Supporting stories written and implemented (100%)**
 
 Bundles live in one file per domain: `wallet.md` (WALLET-STORY-001, 002, 003, 004), `valuation.md` (VALUATION-STORY-001, 002, 003), `rate.md` (RATE-STORY-001, 002, 003).
